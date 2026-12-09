@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: central-certidoes
+    runtime: docker
+    plan: starter            # precisa de disco persistente (não use o plano free)
+    disk:
+      name: dados
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - key: MASTER_KEY
+        sync: false          # defina no painel do Render e guarde uma cópia segura
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: ROBOS_SIMULTANEOS
+        value: "2"

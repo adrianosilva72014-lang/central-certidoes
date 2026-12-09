@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Central de Certidões · Escola Brasil</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%231d4ed8'/><path d='M9 17l4 4 10-10' stroke='white' stroke-width='3' fill='none' stroke-linecap='round'/></svg>">
+</head>
+<body>
+<div id="login" class="login hidden">
+  <form id="form-login" class="login-card">
+    <div class="brand big"><span class="logo">✓</span><div><b>Central de Certidões</b><small>Escola Brasil · Ultra Controle Pro</small></div></div>
+    <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
+    <label>Senha<input name="senha" type="password" autocomplete="current-password" required></label>
+    <p class="erro" id="login-erro"></p>
+    <button class="btn primary w100">Entrar</button>
+  </form>
+</div>
+
+<div id="app" class="app hidden">
+  <aside class="side">
+    <div class="brand"><span class="logo">✓</span><div><b>Central de Certidões</b><small>Escola Brasil</small></div></div>
+    <nav id="menu">
+      <a data-view="painel" class="ativo">▦ Painel</a>
+      <a data-view="intervencoes">✋ Intervenções <span class="badge" id="badge-iv"></span></a>
+      <a data-view="documentos">▤ Documentos</a>
+      <a data-view="portais">⌘ Portais</a>
+      <a data-view="auditoria" data-perm="auditoria">◎ Auditoria</a>
+      <a data-view="usuarios" data-perm="usuarios">☺ Usuários</a>
+    </nav>
+    <div class="side-foot"><div id="me"></div><button class="btn ghost sm" id="sair">Sair</button><small class="ucp">Ultra Controle Pro</small></div>
+  </aside>
+  <main>
+    <header class="top">
+      <button class="btn ghost menu-btn" id="abrir-menu">☰</button>
+      <h1 id="titulo">Painel</h1>
+      <div class="top-acoes" id="top-acoes"></div>
+    </header>
+    <section id="view"></section>
+  </main>
+</div>
+
+<div id="modal" class="modal hidden"><div class="modal-box"><button class="fechar" data-fechar>×</button><div id="modal-corpo"></div></div></div>
+<div id="toasts" class="toasts"></div>
+<script src="app.js"></script>
+</body>
+</html>

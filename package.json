@@ -1,0 +1,26 @@
+{
+  "name": "central-certidoes",
+  "version": "1.0.0",
+  "description": "Ultra Controle Pro — Central Inteligente de Certidões (Escola Brasil)",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "criar-admin": "node scripts/criar-admin.js",
+    "calibrar": "node scripts/calibrar.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "archiver": "^8.0.0",
+    "better-sqlite3": "^13.2.0",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "pdfjs-dist": "^3.11.174",
+    "playwright": "1.65.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
