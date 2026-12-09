@@ -44,7 +44,8 @@ function setStatus(id, status, extra = {}, msg) {
 
 function verificarLote(t) {
   if (!t.lote_id) return;
-  const r = db.prepare(`SELECT COUNT(*) total, SUM(status IN ('emitida','positiva','negativa','indisponivel','erro','nova_tentativa','aguardando_orgao','aguardando_intervencao')) parados FROM tarefas WHERE lote_id=?`).get(t.lote_id);
+  // "concluída" só quando nada mais depende de alguém agir agora
+  const r = db.prepare(`SELECT COUNT(*) total, SUM(status IN ('emitida','positiva','negativa','indisponivel','erro','nova_tentativa','aguardando_orgao')) parados FROM tarefas WHERE lote_id=?`).get(t.lote_id);
   const lote = db.prepare('SELECT * FROM lotes WHERE id=?').get(t.lote_id);
   if (r.total && r.total === r.parados && !lote.notificado) {
     db.prepare('UPDATE lotes SET notificado=1 WHERE id=?').run(t.lote_id);
@@ -343,7 +344,7 @@ async function abrirIntervencao(tarefaId, ctx, opts) {
     return await new Promise((resolve, reject) => {
       const timer = setTimeout(() => { intervencoesAtivas.delete(ivId); fecharIntervencao(ivId, 'expirada'); reject(new IntervencaoExpirada()); }, ctx.timeoutHumanoMs);
       intervencoesAtivas.set(ivId, {
-        tarefaId, tipo, getPage: () => ctx.page,
+        tarefaId, tipo, getPage: () => ctx.page, elemento: tipo === 'captcha_imagem' ? elemento : null,
         resolve: (v) => { clearTimeout(timer); intervencoesAtivas.delete(ivId); resolve(v); },
         reject: (e) => { clearTimeout(timer); intervencoesAtivas.delete(ivId); reject(e); },
       });
@@ -366,8 +367,9 @@ function criarVerificacaoEnvio(tarefaId, instrucao) {
   emitir('intervencao', { id: ivId, tarefa_id: tarefaId, tipo_intervencao: 'verificar_envio' });
 }
 
-async function telaIntervencao(ivId) {
+async function telaIntervencao(ivId, inteira) {
   const a = intervencoesAtivas.get(ivId);
+  if (a && a.elemento && !inteira) { const img = await a.elemento.screenshot({ type: 'png' }).catch(() => null); if (img) return img; }
   if (a) return a.getPage().screenshot({ type: 'png' });
   const iv = db.prepare('SELECT captura FROM intervencoes WHERE id=?').get(ivId);
   if (iv && iv.captura && fs.existsSync(path.join(config.shotsDir, iv.captura))) return fs.readFileSync(path.join(config.shotsDir, iv.captura));

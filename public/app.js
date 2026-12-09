@@ -58,6 +58,7 @@ async function iniciar() {
   ir(location.hash.slice(1) || 'painel');
   atualizarBadge();
   $('#ia-botao').classList.remove('hidden');
+  setTimeout(popupIntervencao, 1200);
 }
 window.addEventListener('hashchange', () => ir(location.hash.slice(1) || 'painel', true));
 $$('#menu a').forEach((a) => (a.onclick = () => { location.hash = a.dataset.view; $('.side').classList.remove('aberta'); }));
@@ -65,7 +66,8 @@ $$('#menu a').forEach((a) => (a.onclick = () => { location.hash = a.dataset.view
 function ir(rota, doHash) {
   const [view, arg] = rota.split('/');
   S.view = view; S.pessoaId = view === 'pessoa' ? Number(arg) : null;
-  if (S.ivTimer && view !== 'intervencoes') { clearInterval(S.ivTimer); S.ivTimer = null; }
+  if (S.ivTimer && view !== 'intervencoes' && !POP.atual) { clearInterval(S.ivTimer); S.ivTimer = null; }
+  if (view === 'intervencoes' && POP.atual) { $('#iv-pop').classList.add('hidden'); $('#iv-pop-corpo').innerHTML = ''; POP.atual = null; }
   $$('#menu a').forEach((a) => a.classList.toggle('ativo', a.dataset.view === view || (view === 'pessoa' && a.dataset.view === 'painel') || (view === 'cadastro' && a.dataset.view === 'painel')));
   $('#top-acoes').innerHTML = '';
   ({ painel, pessoa, cadastro, intervencoes, documentos, portais: telaPortais, auditoria, usuarios, diagnostico }[view] || painel)(arg).catch((e) => toast(e.message, 'erro'));
@@ -81,6 +83,7 @@ function conectarEventos() {
       toast(`${e.titulo}: ${e.texto}`, 'ok');
       if ('Notification' in window && Notification.permission === 'granted' && document.hidden) new Notification(e.titulo, { body: e.texto });
     }
+    if (e.tipo === 'intervencao') setTimeout(popupIntervencao, 300);
     if (e.tipo === 'intervencao') {
       atualizarBadge();
       if (e.status === undefined) { toast('Um robô precisa de você na Central de Intervenções.'); if (document.hidden && Notification.permission === 'granted') new Notification('Intervenção necessária', { body: 'Um portal pediu verificação humana.' }); }
@@ -328,7 +331,8 @@ function painelIntervencao(i) {
     <button class="btn sm" data-tecla="Enter">Enter</button><button class="btn sm" data-tecla="Tab">Tab</button><button class="btn sm" data-tecla="Backspace">⌫</button><button class="btn sm" data-rolar="400">Rolar ↓</button><button class="btn sm" data-rolar="-400">Rolar ↑</button></div>
     <div class="linha"><button class="btn primary" id="iv-ok">✓ Concluí — robô pode continuar</button><button class="btn danger" id="iv-cancel">Cancelar tarefa</button><small class="mut">A tela atualiza sozinha a cada 2 s. Clique na imagem para clicar no portal.</small></div>`;
 }
-function ligarIntervencao(i) {
+function ligarIntervencao(i, aoTerminar) {
+  const terminar = aoTerminar || (() => { S.ivAberta = null; intervencoes(); });
   const acao = (body) => api(`/api/intervencoes/${i.id}/acao`, { method: 'POST', body });
   const recarregar = () => { const im = $('#iv-tela-img'); if (im) im.src = `/api/intervencoes/${i.id}/tela?c=${Date.now()}`; };
   if (S.ivTimer) clearInterval(S.ivTimer);
@@ -338,12 +342,12 @@ function ligarIntervencao(i) {
   if ($('#iv-dig')) $('#iv-dig').onclick = async () => { await acao({ acao: 'digitar', texto: $('#iv-digitar').value }); $('#iv-digitar').value = ''; recarregar(); };
   $$('[data-tecla]').forEach((b) => (b.onclick = async () => { await acao({ acao: 'tecla', tecla: b.dataset.tecla }); recarregar(); }));
   $$('[data-rolar]').forEach((b) => (b.onclick = async () => { await acao({ acao: 'rolar', dy: Number(b.dataset.rolar) }); recarregar(); }));
-  if ($('#iv-ok')) $('#iv-ok').onclick = async () => { await acao({ acao: 'concluir' }).catch((e) => toast(e.message, 'erro')); toast('Robô retomando.', 'ok'); S.ivAberta = null; intervencoes(); };
-  if ($('#iv-cancel')) $('#iv-cancel').onclick = async () => { if (!confirm('Cancelar esta tarefa?')) return; await acao({ acao: 'cancelar' }).catch(() => {}); S.ivAberta = null; intervencoes(); };
-  if ($('#iv-resp')) $('#iv-resp').onsubmit = async (e) => { e.preventDefault(); await acao({ acao: 'resposta', texto: e.target.texto.value }).catch((er) => toast(er.message, 'erro')); toast('Código enviado. Robô retomando.', 'ok'); S.ivAberta = null; intervencoes(); };
-  if ($('#iv-tela')) $('#iv-tela').onclick = () => { $('#iv-img').src = `/api/intervencoes/${i.id}/tela?c=${Date.now()}`; $('#iv-img').classList.remove('hidden'); $('#iv-img').style.maxWidth = '100%'; };
-  if ($('#iv-ja')) $('#iv-ja').onclick = async () => { await acao({ acao: 'ja_enviada', protocolo: $('#iv-prot').value }); S.ivAberta = null; intervencoes(); };
-  if ($('#iv-reenv')) $('#iv-reenv').onclick = async () => { if (!confirm('Confirma que a solicitação NÃO foi registrada no portal? Será reenviada.')) return; await acao({ acao: 'reenviar' }); S.ivAberta = null; intervencoes(); };
+  if ($('#iv-ok')) $('#iv-ok').onclick = async () => { await acao({ acao: 'concluir' }).catch((e) => toast(e.message, 'erro')); toast('Robô retomando.', 'ok'); terminar(); };
+  if ($('#iv-cancel')) $('#iv-cancel').onclick = async () => { if (!confirm('Cancelar esta tarefa?')) return; await acao({ acao: 'cancelar' }).catch(() => {}); terminar(); };
+  if ($('#iv-resp')) $('#iv-resp').onsubmit = async (e) => { e.preventDefault(); await acao({ acao: 'resposta', texto: e.target.texto.value }).catch((er) => toast(er.message, 'erro')); toast('Código enviado. Robô retomando.', 'ok'); terminar(); };
+  if ($('#iv-tela')) $('#iv-tela').onclick = () => { $('#iv-img').src = `/api/intervencoes/${i.id}/tela?inteira=1&c=${Date.now()}`; $('#iv-img').classList.remove('hidden'); $('#iv-img').style.maxWidth = '100%'; };
+  if ($('#iv-ja')) $('#iv-ja').onclick = async () => { await acao({ acao: 'ja_enviada', protocolo: $('#iv-prot').value }); terminar(); };
+  if ($('#iv-reenv')) $('#iv-reenv').onclick = async () => { if (!confirm('Confirma que a solicitação NÃO foi registrada no portal? Será reenviada.')) return; await acao({ acao: 'reenviar' }); terminar(); };
 }
 
 // ---------------- Documentos ----------------
@@ -360,6 +364,24 @@ async function documentos() {
     </tbody></table>` : '<div class="vazio">Nenhum documento capturado ainda.</div>'}</div>`;
   ligarAcoesCert();
   $$('[data-conferir-doc]').forEach((b) => (b.onclick = () => conferir(b.dataset.conferirDoc, Number(b.dataset.pessoa))));
+}
+
+// ---------------- Janela automática de verificação (CAPTCHA por cima de qualquer tela) ----------------
+const POP = { atual: null, adiado: new Set() };
+async function popupIntervencao() {
+  if (!pode('intervir') || S.view === 'intervencoes' || POP.atual) return;
+  const lista = await api('/api/intervencoes').catch(() => []);
+  const i = lista.find((x) => !POP.adiado.has(x.id) && (x.ao_vivo || x.tipo === 'verificar_envio'));
+  if (!i) return;
+  POP.atual = i.id;
+  const restantes = lista.filter((x) => x.id !== i.id && (x.ao_vivo || x.tipo === 'verificar_envio')).length;
+  $('#iv-pop-corpo').innerHTML = `<div class="iv-pop-topo"><span class="st aguardando_intervencao">O robô precisa de você</span>${restantes ? `<small>+${restantes} na fila</small>` : ''}</div><div class="iv">${painelIntervencao(i)}</div>
+    <div class="linha" style="margin-top:10px"><button class="btn ghost sm" id="iv-pop-depois">Resolver depois</button></div>`;
+  $('#iv-pop').classList.remove('hidden');
+  const fechar = () => { if (S.ivTimer) { clearInterval(S.ivTimer); S.ivTimer = null; } $('#iv-pop').classList.add('hidden'); $('#iv-pop-corpo').innerHTML = ''; POP.atual = null; };
+  ligarIntervencao(i, () => { fechar(); atualizarBadge(); setTimeout(popupIntervencao, 800); });
+  $('#iv-pop-depois').onclick = () => { POP.adiado.add(i.id); fechar(); toast('Fica em Intervenções quando quiser resolver.'); };
+  const inp = $('#iv-pop input[name=texto]'); if (inp) inp.focus();
 }
 
 // ---------------- Diagnóstico ----------------

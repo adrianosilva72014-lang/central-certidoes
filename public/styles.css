@@ -184,3 +184,9 @@ main{min-width:0}
   .captcha-img{max-width:100%}
   .iv .linha input{min-width:0}
 }
+
+/* Janela automática de verificação */
+.iv-pop{z-index:55}
+.iv-pop .modal-box{width:min(760px,100%);border:2px solid var(--hum);animation:sobe .25s}
+.iv-pop-topo{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.iv-pop h2{font-size:15px}

@@ -263,7 +263,7 @@ app.get('/api/intervencoes', auth.exigir('intervir'), h((req, res) => {
   res.json(rows.map((r) => ({ ...r, nome: C.dec(r.nome_enc), nome_enc: undefined, ao_vivo: orq.intervencoesAtivas.has(r.id) })));
 }));
 app.get('/api/intervencoes/:id/tela', auth.exigir('intervir'), h(async (req, res) => {
-  const png = await orq.telaIntervencao(id(req.params.id));
+  const png = await orq.telaIntervencao(id(req.params.id), req.query.inteira === '1');
   if (!png) return res.status(404).end();
   res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'no-store' }).send(png);
 }));
