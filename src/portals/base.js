@@ -235,8 +235,14 @@ class BasePortal {
     const page = ctx.page;
     ctx.etapa('preenchendo', 'Preenchendo formulário');
     if (this.esperarPor) {
-      await page.locator(this.esperarPor).first().waitFor({ state: 'visible', timeout: 30000 })
-        .catch(() => { throw new PortalIndisponivel('O formulário do portal não apareceu a tempo (portal lento).'); });
+      const alvo = page.locator(this.esperarPor).first();
+      const apareceu = await alvo.waitFor({ state: 'visible', timeout: 30000 }).then(() => true, () => false);
+      if (!apareceu) {
+        // Não falha às cegas: mostra a tela ao vivo para o funcionário ver o que o portal exibiu
+        await ctx.intervencao({ tipo: 'navegador', instrucao: 'O formulário do portal não apareceu. Veja a tela: se houver verificação ou aviso, resolva/feche; quando o formulário aparecer, clique em "Concluí".' });
+        const depois = await alvo.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false);
+        if (!depois) throw new PortalIndisponivel('O portal não exibiu o formulário (pode estar bloqueando ou fora do ar).');
+      }
     }
     for (const s of this.selecoes) {
       const rx = typeof s.opcao === 'function' ? s.opcao(tipo, pessoa) : s.opcao;

@@ -282,9 +282,15 @@ app.get('/api/configuracoes', auth.exigir('usuarios'), (req, res) => {
   const s = repo.solicitanteTJMG();
   const ia = agente.configIA();
   res.json({ tjmg_nome: s.nome, tjmg_cpf: s.cpf ? C.mascararCpf(s.cpf) : '', tjmg_email: s.email,
+    navegador_visivel: repo.lerConfig('navegador_visivel') === '1',
     ia_provedor: ia.provedor, ia_modelo: ia.modelo, ia_chave: ia.chave ? '••••' + ia.chave.slice(-4) : '',
     provedores: Object.fromEntries(Object.entries(agente.PROVEDORES).map(([k, v]) => [k, { nome: v.nome, modelo: v.modelo, chave: v.chave }])) });
 });
+app.put('/api/configuracoes/navegador', auth.exigir('usuarios'), h((req, res) => {
+  repo.gravarConfig('navegador_visivel', req.body && req.body.visivel ? '1' : '');
+  repo.auditar(req.usuario.id, 'editar_navegador', null, { visivel: !!(req.body && req.body.visivel) }, ip(req));
+  res.json({ ok: true });
+}));
 app.put('/api/configuracoes/ia', auth.exigir('usuarios'), h((req, res) => {
   const b = req.body || {};
   if (b.ia_provedor && !agente.PROVEDORES[b.ia_provedor]) return res.status(400).json({ erro: 'Provedor inválido.' });

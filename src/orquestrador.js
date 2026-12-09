@@ -124,10 +124,14 @@ function tentarPendencias() {
 // --------------------------------------------------------------------------
 // Execução
 // --------------------------------------------------------------------------
+let navegadorVisivel = null;
 async function obterNavegador() {
-  if (navegador && navegador.isConnected()) return navegador;
+  const visivel = repo.lerConfig('navegador_visivel') === '1' || !config.headless;
+  if (navegador && navegador.isConnected() && navegadorVisivel === visivel) return navegador;
+  if (navegador && navegador.isConnected() && ativos <= 1) await navegador.close().catch(() => {});
+  navegadorVisivel = visivel;
   const { chromium } = require('playwright');
-  const opts = { headless: config.headless, args: ['--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage'] };
+  const opts = { headless: !visivel, args: ['--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage'] };
   if (config.chromePath && require('fs').existsSync(config.chromePath)) opts.executablePath = config.chromePath;
   else { try { navegador = await chromium.launch(opts); return navegador; } catch { opts.channel = 'chrome'; } }
   navegador = await chromium.launch(opts);

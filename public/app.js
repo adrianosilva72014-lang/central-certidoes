@@ -370,6 +370,9 @@ async function telaPortais() {
     <label>CPF<input name="tjmg_cpf" placeholder="${cfg.tjmg_cpf ? esc(cfg.tjmg_cpf) + ' (salvo)' : ''}" ${cfg.tjmg_cpf ? '' : 'required'}></label>
     <label>E-mail<input name="tjmg_email" type="email" value="${esc(cfg.tjmg_email)}" required></label></div>
     <p class="erro" id="cfg-erro"></p><button class="btn primary">Salvar</button></form>
+    <div class="card"><h2>Navegador dos robôs</h2>
+    <label style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" id="nav-visivel" style="width:auto" ${cfg.navegador_visivel ? 'checked' : ''}> Mostrar as janelas do Chrome enquanto os robôs trabalham</label>
+    <p class="mut" style="font-size:12px;margin:8px 0 0">Recomendado se algum portal (ex.: TSE) não mostrar o formulário: os robôs passam a usar uma janela normal do Chrome, que você pode acompanhar e onde pode resolver verificações diretamente.</p></div>
     <form class="card" id="f-ia"><h2>Assistente de IA</h2>
     <p class="mut" style="margin-top:-6px">Sem chave, o assistente responde as perguntas mais comuns. Com uma chave (o Google Gemini e o Groq têm plano grátis) ele conversa livremente e executa ações. Nomes das pessoas são enviados ao provedor; CPF completo, RG, filiação e e-mail nunca são enviados.</p>
     <div class="form-grid"><label>Provedor<select name="ia_provedor">${Object.entries(cfg.provedores).map(([k, v]) => `<option value="${k}" ${cfg.ia_provedor === k ? 'selected' : ''}>${esc(v.nome)}</option>`).join('')}</select></label>
@@ -379,6 +382,7 @@ async function telaPortais() {
     <p class="erro" id="ia-erro"></p><div class="linha"><button class="btn primary">Salvar IA</button>${cfg.ia_chave ? '<button type="button" class="btn danger" id="ia-remover">Remover chave</button>' : ''}</div></form>` : '') + `<div class="portais-grid">${S.portais.map((p) => `<div class="cert"><div class="topo"><b>${esc(p.nome)}</b><span class="st">${p.emissao === 'imediata' ? 'Emissão imediata' : 'Emissão posterior'}</span></div>
     <small>${esc(p.orgao)}</small><a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="mono" style="font-size:11.5px;word-break:break-all">${esc(p.url)}</a>
     <div class="meta"><span>Certidões: ${p.tipos.map((t) => esc(t.nome)).join(', ')}</span><span>Exige: ${p.obrigatorios.map((c) => NOMES_CAMPOS[c] || c).join(', ')}</span>${p.opcionais.length ? `<span>Opcional: ${p.opcionais.map((c) => NOMES_CAMPOS[c] || c).join(', ')}</span>` : ''}</div></div>`).join('')}</div>`;
+  if ($('#nav-visivel')) $('#nav-visivel').onchange = async (e) => { await api('/api/configuracoes/navegador', { method: 'PUT', body: { visivel: e.target.checked } }); toast(e.target.checked ? 'Os robôs vão usar janelas visíveis do Chrome.' : 'Os robôs vão trabalhar em segundo plano.', 'ok'); };
   if ($('#f-ia')) {
     const f = $('#f-ia');
     f.ia_provedor.onchange = () => { const p = cfg.provedores[f.ia_provedor.value]; f.ia_modelo.value = p.modelo; $('#ia-link').href = p.chave; $('#ia-link').textContent = p.chave; };
