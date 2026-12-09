@@ -34,6 +34,11 @@ const ativo = () => new Promise((ok) => {
   r.on('error', () => ok(false)); r.on('timeout', () => { r.destroy(); ok(false); });
 });
 const abrir = () => exec(process.platform === 'win32' ? `start "" "${URL}"` : `xdg-open ${URL}`);
+const logFile = path.join(base, 'registro.log');
+const mostrarErro = (msg) => {
+  fs.appendFileSync(logFile, `\n[${new Date().toLocaleString('pt-BR')}] ERRO AO ABRIR: ${msg}\n`);
+  if (process.platform === 'win32') exec(`notepad "${logFile}"`);
+};
 
 (async () => {
   if (process.argv.includes('--parar')) {
@@ -42,13 +47,19 @@ const abrir = () => exec(process.platform === 'win32' ? `start "" "${URL}"` : `x
     return;
   }
   if (await ativo()) return abrir();
-  const log = fs.openSync(path.join(base, 'registro.log'), 'a');
+  const log = fs.openSync(logFile, 'a');
   const filho = spawn(process.execPath, [path.join(__dirname, 'server.js')], {
     detached: true, windowsHide: true, stdio: ['ignore', log, log],
     env: { ...process.env, PORT: String(PORTA), DATA_DIR: path.join(base, 'dados'), CONFIG_FILE: cfg, NODE_ENV: 'production' },
   });
+  let saiu = null;
+  filho.on('exit', (c) => { saiu = c; });
   fs.writeFileSync(pidFile, String(filho.pid));
   filho.unref();
-  for (let i = 0; i < 60; i++) { if (await ativo()) return abrir(); await new Promise((r) => setTimeout(r, 500)); }
-  abrir();
-})();
+  for (let i = 0; i < 80; i++) {
+    if (await ativo()) return abrir();
+    if (saiu !== null) return mostrarErro(`o servidor fechou (código ${saiu}). Veja as linhas acima.`);
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  mostrarErro('o servidor não respondeu em 40 segundos.');
+})().catch((e) => { try { mostrarErro(e.stack || e.message); } catch { /* sem saída */ } });

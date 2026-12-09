@@ -18,26 +18,28 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "PortugueseBR"
-VIProductVersion "1.0.0.0"
+VIProductVersion "1.0.1.0"
 VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "ProductName" "Central de Certidões"
 VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "CompanyName" "Ultra Controle Pro"
 VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "FileDescription" "Instalador da Central de Certidões"
-VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "FileVersion" "1.0.0"
+VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "FileVersion" "1.0.1"
 
 Function AbrirAgora
-  Exec '"$WINDIR\System32\wscript.exe" "$INSTDIR\iniciar.vbs"'
+  Exec '"$INSTDIR\node.exe" "$INSTDIR\app\src\desktop.js"'
 FunctionEnd
 
 Section "Instalar"
   ; encerra versão anterior, se estiver rodando
   IfFileExists "$INSTDIR\node.exe" 0 +2
     ExecWait '"$INSTDIR\node.exe" "$INSTDIR\app\src\desktop.js" --parar'
+  RMDir /r "$INSTDIR\app"
+  Delete "$INSTDIR\*.vbs"
   SetOutPath "$INSTDIR"
   File /r "stage\*.*"
-  CreateShortcut "$DESKTOP\Central de Certidões.lnk" "$WINDIR\System32\wscript.exe" '"$INSTDIR\iniciar.vbs"' "$INSTDIR\icone.ico"
+  CreateShortcut "$DESKTOP\Central de Certidões.lnk" "$INSTDIR\node.exe" '"$INSTDIR\app\src\desktop.js"' "$INSTDIR\icone.ico" 0 SW_SHOWMINIMIZED
   CreateDirectory "$SMPROGRAMS\Central de Certidões"
-  CreateShortcut "$SMPROGRAMS\Central de Certidões\Central de Certidões.lnk" "$WINDIR\System32\wscript.exe" '"$INSTDIR\iniciar.vbs"' "$INSTDIR\icone.ico"
-  CreateShortcut "$SMPROGRAMS\Central de Certidões\Encerrar Central de Certidões.lnk" "$WINDIR\System32\wscript.exe" '"$INSTDIR\parar.vbs"' "$INSTDIR\icone.ico"
+  CreateShortcut "$SMPROGRAMS\Central de Certidões\Central de Certidões.lnk" "$INSTDIR\node.exe" '"$INSTDIR\app\src\desktop.js"' "$INSTDIR\icone.ico" 0 SW_SHOWMINIMIZED
+  CreateShortcut "$SMPROGRAMS\Central de Certidões\Encerrar Central de Certidões.lnk" "$INSTDIR\node.exe" '"$INSTDIR\app\src\desktop.js" --parar' "$INSTDIR\icone.ico" 0 SW_SHOWMINIMIZED
   CreateShortcut "$SMPROGRAMS\Central de Certidões\Configurações.lnk" "$WINDIR\notepad.exe" '"$LOCALAPPDATA\CentralCertidoes\config.env"'
   CreateShortcut "$SMPROGRAMS\Central de Certidões\Pasta de dados (backup).lnk" "$LOCALAPPDATA\CentralCertidoes"
   WriteUninstaller "$INSTDIR\Desinstalar.exe"
