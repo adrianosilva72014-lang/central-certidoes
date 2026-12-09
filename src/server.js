@@ -16,6 +16,7 @@ const { STATUS, FINAIS } = require('./status');
 const { analisarPdf } = require('./classificador');
 const C = require('./crypto');
 const agente = require('./agente');
+const diag = require('./diagnostico');
 
 const app = express();
 app.disable('x-powered-by');
@@ -187,6 +188,30 @@ app.post('/api/tarefas/:id/documento', auth.exigir('documentos'), upload.single(
   repo.auditar(req.usuario.id, 'anexar_pdf', `tarefa:${tid}`, { nome: req.file.originalname }, ip(req));
   orq.eventos.emit('evento', { tipo: 'tarefa', id: tid, pessoa_id: t.pessoa_id, status: a.resultado });
   res.json({ ok: true, resultado: a.resultado, motivo: a.motivo });
+}));
+
+// ---------------- Diagnóstico (auditoria por certidão) ----------------
+app.get('/api/diagnostico', auth.exigir('ver'), h((req, res) => {
+  const filtro = req.query.pessoa ? 'WHERE t.pessoa_id=@p' : '';
+  // só a solicitação mais recente de cada pessoa/portal/tipo
+  const tarefas = db.prepare(`SELECT t.* FROM tarefas t ${filtro} ${filtro ? 'AND' : 'WHERE'} t.id = (SELECT MAX(id) FROM tarefas x WHERE x.pessoa_id=t.pessoa_id AND x.portal=t.portal AND x.tipo=t.tipo) ORDER BY t.pessoa_id, t.id`).all(req.query.pessoa ? { p: id(req.query.pessoa) } : {});
+  const linhas = tarefas.map((t) => {
+    const d = diag.diagnosticoTarefa(t);
+    const p = registro.portais[t.portal];
+    return { ...d, portal_nome: p ? p.nome : t.portal, tipo_nome: p ? (p.tipos.find((x) => x.id === t.tipo) || {}).nome : t.tipo, pessoa_id: t.pessoa_id, execucoes: undefined, n_execucoes: d.execucoes.length };
+  });
+  const n = linhas.length, emit = linhas.filter((l) => ['emitida', 'positiva', 'negativa'].includes(l.status)).length;
+  const cat = (c) => linhas.filter((l) => l.categoria === c && !['emitida', 'positiva', 'negativa'].includes(l.status)).length;
+  res.json({
+    resumo: { total: n, emitidas: emit, taxa_emissao: n ? Math.round((emit / n) * 1000) / 10 : 0,
+      intervencoes_obrigatorias: cat('exigencia'), falhas_tecnicas: cat('tecnica'), dependem_do_orgao: cat('orgao'), configuracao_pendente: cat('config'), sem_resposta: cat('operador') },
+    linhas,
+  });
+}));
+app.get('/api/tarefas/:id/diagnostico', auth.exigir('ver'), h((req, res) => {
+  const t = repo.tarefa(id(req.params.id));
+  if (!t) return res.status(404).json({ erro: 'Não encontrada' });
+  res.json({ ...diag.diagnosticoTarefa(t), etapas: diag.ETAPAS });
 }));
 
 // ---------------- Documentos ----------------

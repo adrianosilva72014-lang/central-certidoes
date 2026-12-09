@@ -47,6 +47,7 @@ fake.post('/emitir/:modo', (q, r) => {
   if (b.nome !== 'MARIA TESTE DA SILVA' || b.cpf.replace(/\D/g, '') !== '52998224725' || !['15/03/1990', '1990-03-15'].includes(b.nasc) || b.tipo !== 'Criminal') return r.send(`<p>Dados recebidos inesperados ${JSON.stringify(b)}</p>`);
   if (q.params.modo === 'posterior') return r.send('<h1>Solicitação registrada com sucesso</h1><p>Protocolo nº 2026-000123. A certidão será enviada para o e-mail cadastrado.</p>');
   if (q.params.modo === 'presencial') return r.send('<p>Não é possível emitir a certidão pela internet. Compareça a uma unidade de atendimento.</p>');
+  if (q.params.modo === 'outro') return r.set({ 'Content-Type': 'application/pdf' }).send(gerarPdf(['CERTIDAO NEGATIVA', 'Nada consta em nome de JOSE QUALQUER PESSOA', 'Emitida em 07/12/2026']));
   const texto = q.params.modo === 'widget'
     ? ['CERTIDAO DE DISTRIBUICAO', 'Constam os seguintes processos em nome de MARIA TESTE DA SILVA:', '0001234-56.2020.8.13.0024', 'Emitida em 07/12/2026']
     : ['CERTIDAO NEGATIVA CRIMINAL', 'Certificamos que NADA CONSTA em nome de MARIA TESTE DA SILVA', 'Emitida em 07/12/2026 - Valida por 30 dias', 'Codigo de validacao: ABCD-1234-EFGH'];
@@ -74,7 +75,7 @@ test.before(async () => {
   fakeSrv = fake.listen(3992);
   const { BasePortal } = require('../src/portals/base');
   const registro = require('../src/portals');
-  for (const modo of ['imediata', 'posterior', 'presencial', 'widget', 'manutencao']) {
+  for (const modo of ['imediata', 'posterior', 'presencial', 'widget', 'manutencao', 'outro']) {
     registro.registrar(new BasePortal({
       id: `t_${modo}`, nome: `Portal Teste ${modo}`, orgao: 'Teste', teste: true, url: `http://127.0.0.1:3992/form/${modo}`,
       emissao: modo === 'posterior' ? 'posterior' : 'imediata', tipos: [{ id: 'criminal', nome: 'Criminal' }],
@@ -224,4 +225,25 @@ test('assistente com IA (provedor simulado): usa ferramentas e não vaza CPF com
     assert.match(r.resposta, /MARIA TESTE DA SILVA tem \d+ certidões/);
     assert.ok(!visto.join('').includes('52998224725') && !visto.join('').includes('529.982.247-25'), 'CPF completo não pode ir para a IA');
   } finally { delete process.env.IA_URL_TESTE; s.close(); }
+});
+
+test('auditoria: execução registra cada etapa e códigos de falha específicos', async () => {
+  const ts = await tarefas(pid);
+  const ok = ts.find((x) => x.portal === 't_imediata');
+  const d = (await api(`/api/tarefas/${ok.id}/diagnostico`)).body;
+  const passos = Object.fromEntries(d.execucoes[0].passos.map((p) => [p.etapa, p.ok]));
+  for (const e of ['acesso', 'pagina_carregou', 'campos_preenchidos', 'enviado', 'dados_aceitos', 'retorno_orgao', 'documento_emitido', 'pdf_baixado', 'armazenado', 'validado']) assert.strictEqual(passos[e], true, `etapa ${e}`);
+  assert.ok(d.execucoes[0].passos.some((p) => p.etapa.startsWith('intervencao_') && /CAPTCHA de imagem/.test(p.detalhe)), 'motivo da intervenção registrado');
+  const man = (await api(`/api/tarefas/${ts.find((x) => x.portal === 't_manutencao').id}/diagnostico`)).body;
+  assert.strictEqual(man.codigo, 'PORTAL_MANUTENCAO'); assert.strictEqual(man.categoria, 'orgao');
+  const g = (await api('/api/diagnostico')).body;
+  assert.ok(g.resumo.total >= 6 && typeof g.resumo.taxa_emissao === 'number');
+});
+
+test('não marca como emitida um PDF que não é da pessoa', async () => {
+  await api(`/api/pessoas/${pid}/buscar-todas`, { method: 'POST', body: { portais: ['t_outro'] } });
+  const iv = await esperar(async () => (await api('/api/intervencoes')).body.find((x) => x.tipo === 'captcha_imagem' && x.ao_vivo && x.portal === 't_outro'));
+  await api(`/api/intervencoes/${iv.id}/acao`, { method: 'POST', body: { acao: 'resposta', texto: 'X7K9' } });
+  const t = await esperar(async () => (await tarefas(pid)).find((x) => x.portal === 't_outro' && ['erro', 'negativa', 'emitida', 'nova_tentativa'].includes(x.status)));
+  assert.strictEqual(t.status, 'erro'); assert.strictEqual(t.codigo_falha, 'DOCUMENTO_NAO_CONFERE');
 });

@@ -8,9 +8,9 @@
  *  - identifica protocolo, emissão posterior, indisponibilidade e erros.
  */
 
-class ErroPortal extends Error { constructor(msg, { retentavel = true, status } = {}) { super(msg); this.retentavel = retentavel; this.statusFinal = status; } }
-class PortalIndisponivel extends ErroPortal { constructor(msg) { super(msg || 'Portal indisponível no momento.', { retentavel: true }); } }
-class DadosInsuficientes extends ErroPortal { constructor(msg) { super(msg, { retentavel: false }); } }
+class ErroPortal extends Error { constructor(msg, { retentavel = true, status, codigo } = {}) { super(msg); this.retentavel = retentavel; this.statusFinal = status; this.codigo = codigo; } }
+class PortalIndisponivel extends ErroPortal { constructor(msg, codigo) { super(msg || 'Portal indisponível no momento.', { retentavel: true, codigo: codigo || 'PORTAL_FORA_DO_AR' }); } }
+class DadosInsuficientes extends ErroPortal { constructor(msg, codigo) { super(msg, { retentavel: false, codigo: codigo || 'DADOS_INSUFICIENTES' }); } }
 
 const ROTULOS = {
   nome: [/^nome( completo)?\b(?!.*(m[aã]e|pai|social))/i, /nome do (requerente|interessado|pesquisado)/i, /^nome$/i],
@@ -114,7 +114,7 @@ class BasePortal {
   async selecionarOpcao(select, regex) {
     const opcoes = await select.locator('option').allTextContents();
     const alvo = opcoes.find((o) => casa(regex, o));
-    if (!alvo) throw new ErroPortal(`Opção não encontrada (${regex}). Disponíveis: ${opcoes.slice(0, 12).join(' | ')}`, { retentavel: false });
+    if (!alvo) throw new ErroPortal(`Opção não encontrada (${regex}). Disponíveis: ${opcoes.slice(0, 12).join(' | ')}`, { retentavel: false, codigo: 'OPCAO_NAO_ENCONTRADA' });
     await select.selectOption({ label: alvo.trim() });
   }
 
@@ -152,7 +152,7 @@ class BasePortal {
     }
     const btn = page.getByRole('button', { name: regexOpcao }).or(page.getByRole('link', { name: regexOpcao })).first();
     if (await btn.count()) { await btn.click(); return; }
-    throw new ErroPortal(`Não encontrei a opção ${regexOpcao} no portal — rode a calibração deste portal.`, { retentavel: false });
+    throw new ErroPortal(`Não encontrei a opção ${regexOpcao} no portal.`, { retentavel: false, codigo: 'OPCAO_NAO_ENCONTRADA' });
   }
 
   async fecharAvisos(page) {
@@ -202,17 +202,19 @@ class BasePortal {
     const { page } = ctx;
     ctx.etapa('acessando', `Acessando ${this.nome}`);
     let resp;
-    try { resp = await page.goto(ctx.urlInicial || this.url, { waitUntil: 'domcontentloaded', timeout: 45000 }); } catch (e) { throw new PortalIndisponivel(`Não foi possível acessar o portal: ${e.message.split('\n')[0]}`); }
-    if (resp && resp.status() >= 500) throw new PortalIndisponivel(`Portal respondeu HTTP ${resp.status()}.`);
+    try { resp = await page.goto(ctx.urlInicial || this.url, { waitUntil: 'domcontentloaded', timeout: 45000 }); } catch (e) { ctx.passo('acesso', false, e.message.split('\n')[0]); throw new PortalIndisponivel(`Não foi possível acessar o portal: ${e.message.split('\n')[0]}`, /timeout/i.test(e.message) ? 'TIMEOUT' : 'PORTAL_FORA_DO_AR'); }
+    ctx.passo('acesso', true, `HTTP ${resp ? resp.status() : '—'}`);
+    if (resp && resp.status() >= 500) { ctx.passo('pagina_carregou', false, `HTTP ${resp.status()}`); throw new PortalIndisponivel(`Portal respondeu HTTP ${resp.status()}.`); }
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     if (this.sinais.foraDoAr.test(await this.lerTexto(page)) && !(await page.locator('input[type=text]:visible, input:not([type]):visible').count())) {
-      throw new PortalIndisponivel('Portal em manutenção/indisponível no momento.');
+      ctx.passo('pagina_carregou', false, 'página de manutenção');
+      throw new PortalIndisponivel('Portal em manutenção/indisponível no momento.', 'PORTAL_MANUTENCAO');
     }
     await this.fecharAvisos(page);
     for (const passo of (ctx.navegacao || this.navegacao)) {
       if (passo.abrir) { await page.goto(passo.abrir, { waitUntil: 'domcontentloaded' }); continue; }
       const alvo = page.getByRole('link', { name: passo.clicar }).or(page.getByRole('button', { name: passo.clicar })).or(page.getByText(passo.clicar)).first();
-      await alvo.waitFor({ timeout: 20000 }).catch(() => { throw new ErroPortal(`Caminho de navegação mudou (não achei "${passo.clicar}").`, { retentavel: false }); });
+      await alvo.waitFor({ timeout: 20000 }).catch(() => { throw new ErroPortal(`Caminho de navegação mudou (não achei "${passo.clicar}").`, { retentavel: false, codigo: 'CAMPO_NAO_ENCONTRADO' }); });
       const novaAba = ctx.page.context().waitForEvent('page', { timeout: 4000 }).catch(() => null);
       await alvo.click();
       const aba = await novaAba;
@@ -220,6 +222,7 @@ class BasePortal {
       await ctx.page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
       await this.fecharAvisos(ctx.page);
     }
+    ctx.passo('pagina_carregou', true, await ctx.page.title().catch(() => ''));
   }
 
   valorCampo(chave, pessoa) {
@@ -239,9 +242,9 @@ class BasePortal {
       const apareceu = await alvo.waitFor({ state: 'visible', timeout: 30000 }).then(() => true, () => false);
       if (!apareceu) {
         // Não falha às cegas: mostra a tela ao vivo para o funcionário ver o que o portal exibiu
-        await ctx.intervencao({ tipo: 'navegador', instrucao: 'O formulário do portal não apareceu. Veja a tela: se houver verificação ou aviso, resolva/feche; quando o formulário aparecer, clique em "Concluí".' });
+        await ctx.intervencao({ tipo: 'navegador', motivo: 'FORMULARIO_NAO_CARREGOU', instrucao: 'O formulário do portal não apareceu. Veja a tela: se houver verificação ou aviso, resolva/feche; quando o formulário aparecer, clique em "Concluí".' });
         const depois = await alvo.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false);
-        if (!depois) throw new PortalIndisponivel('O portal não exibiu o formulário (pode estar bloqueando ou fora do ar).');
+        if (!depois) { ctx.passo('pagina_carregou', false, 'formulário não apareceu'); throw new PortalIndisponivel('O portal não exibiu o formulário (pode estar bloqueando ou fora do ar).', 'FORMULARIO_NAO_CARREGOU'); }
       }
     }
     for (const s of this.selecoes) {
@@ -249,22 +252,28 @@ class BasePortal {
       if (rx) await this.escolher(page, s.rotulos, rx);
     }
     const chaves = [...this.camposObrigatorios, ...this.camposOpcionais];
+    const feitos = [];
     for (const chave of chaves) {
       const valor = this.valorCampo(chave, pessoa);
       if (!valor) continue;
       const ok = await this.preencher(page, chave, valor);
-      if (!ok && this.camposObrigatorios.includes(chave)) throw new ErroPortal(`Campo "${chave}" não localizado no portal — layout mudou; rode a calibração.`, { retentavel: false });
+      if (ok) feitos.push(chave);
+      if (!ok && this.camposObrigatorios.includes(chave)) ctx.passo('campos_preenchidos', false, `não achou: ${chave}`);
+      if (!ok && this.camposObrigatorios.includes(chave)) throw new ErroPortal(`Campo "${chave}" não localizado no portal (layout mudou).`, { retentavel: false, codigo: 'CAMPO_NAO_ENCONTRADO' });
     }
+    ctx._feitos = feitos;
   }
 
   async enviar(ctx) {
+    ctx.passo('campos_preenchidos', true, (ctx._feitos || []).join(', '));
     const page = ctx.page;
     await this.tratarCaptcha(ctx, page);
     ctx.etapa('enviado', 'Enviando solicitação');
     const botao = page.getByRole('button', { name: this.botaoEnviar }).or(page.locator('input[type=submit]')).first();
-    if (!(await botao.count())) throw new ErroPortal('Botão de envio não encontrado — rode a calibração.', { retentavel: false });
+    if (!(await botao.count())) { ctx.passo('enviado', false, 'botão não encontrado'); throw new ErroPortal('Botão de envio não encontrado.', { retentavel: false, codigo: 'BOTAO_NAO_ENCONTRADO' }); }
     const pdf = ctx.capturarPdf(45000);
     await botao.click();
+    ctx.passo('enviado', true, 'formulário enviado');
     await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
     // CAPTCHA recusado ou exibido só após o clique: pede ajuda de novo (no máx. 2 vezes),
     // mas só se nenhum PDF chegou — senão reenviaríamos a solicitação.
@@ -296,11 +305,14 @@ class BasePortal {
     const texto = await this.lerTexto(ctx.page);
     const protocolo = ((texto.match(this.sinais.protocolo) || [])[1] || '').replace(/[.\-/]+$/, '') || null;
     if (!pdf) pdf = await this.pdfDaPagina(ctx.page, texto);
-    if (pdf) return { pdf, protocolo };
-    if (this.sinais.foraDoAr.test(texto)) throw new PortalIndisponivel('Portal informou indisponibilidade/manutenção.');
-    if (this.sinais.dadosInvalidos.test(texto)) throw new ErroPortal(`Portal recusou os dados: "${(texto.match(this.sinais.dadosInvalidos) || [''])[0]}". Revise o cadastro.`, { retentavel: false });
+    if (pdf) { ctx.passo('dados_aceitos', true); ctx.passo('retorno_orgao', true, pdf.nome === 'certidao-tela.pdf' ? 'certidão exibida na tela' : 'arquivo PDF recebido'); return { pdf, protocolo }; }
+    if (this.sinais.foraDoAr.test(texto)) throw new PortalIndisponivel('Portal informou indisponibilidade/manutenção.', 'PORTAL_MANUTENCAO');
+    if (this.sinais.dadosInvalidos.test(texto)) { ctx.passo && ctx.passo('dados_aceitos', false, (texto.match(this.sinais.dadosInvalidos) || [''])[0]); throw new ErroPortal(`Portal recusou os dados: "${(texto.match(this.sinais.dadosInvalidos) || [''])[0]}". Revise o cadastro.`, { retentavel: false, codigo: 'DADOS_RECUSADOS' }); }
+    if (this.sinais.indisponivel.test(texto)) ctx.passo('retorno_orgao', true, 'órgão orienta atendimento presencial');
+    if (protocolo || this.sinais.posterior.test(texto)) { ctx.passo('dados_aceitos', true); ctx.passo('retorno_orgao', true, protocolo ? `protocolo ${protocolo}` : 'pedido registrado'); }
     if (this.sinais.indisponivel.test(texto)) return { status: 'indisponivel', mensagem: 'Emissão online não disponível para este caso — o órgão orienta atendimento presencial/solicitação formal.', protocolo };
     if (protocolo || this.sinais.posterior.test(texto)) return { status: 'aguardando_orgao', protocolo, mensagem: 'Solicitação registrada; o órgão emitirá posteriormente.' };
+    ctx.passo('retorno_orgao', false, 'resposta não reconhecida: ' + texto.replace(/\s+/g, ' ').slice(0, 160));
     return null; // não reconhecido
   }
 
@@ -323,13 +335,13 @@ class BasePortal {
     if (r) return r;
     // Resultado não reconhecido: humano conclui na tela; qualquer PDF baixado é capturado.
     const capt = ctx.capturarPdf(ctx.timeoutHumanoMs);
-    await ctx.intervencao({ tipo: 'navegador', instrucao: 'O robô não reconheceu a resposta do portal. Confira a tela, conclua a emissão (ex.: clique em imprimir/baixar) e clique em "Concluí".' });
+    await ctx.intervencao({ tipo: 'navegador', motivo: 'RESULTADO_NAO_RECONHECIDO', instrucao: 'O robô não reconheceu a resposta do portal. Confira a tela, conclua a emissão (ex.: clique em imprimir/baixar) e clique em "Concluí".' });
     const pdf = await Promise.race([capt, new Promise((r2) => setTimeout(() => r2(null), 5000))]) || await this.pdfDaPagina(ctx.page);
     if (pdf) return { pdf };
     const texto = await this.lerTexto(ctx.page);
     const protocolo = ((texto.match(this.sinais.protocolo) || [])[1] || '').replace(/[.\-/]+$/, '');
     if (protocolo) return { status: 'aguardando_orgao', protocolo };
-    throw new ErroPortal('Sem PDF ou protocolo após a intervenção.', { retentavel: true });
+    throw new ErroPortal('Sem PDF ou protocolo após a intervenção.', { retentavel: true, codigo: 'RESULTADO_NAO_RECONHECIDO' });
   }
 
   /** Consulta de solicitações com emissão posterior (opcional por portal). */

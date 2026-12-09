@@ -24,7 +24,7 @@ class PortalTJMG extends BasePortal {
   async executar(ctx) {
     const { pessoa, tipo } = ctx;
     const sol = repo.solicitanteTJMG();
-    if (!sol.nome || !sol.cpf || !sol.email) throw new DadosInsuficientes('Configure o solicitante do TJMG em Portais.');
+    if (!sol.nome || !sol.cpf || !sol.email) throw new DadosInsuficientes('Configure o solicitante do TJMG em Portais.', 'CONFIG_PENDENTE');
     await this.abrir(ctx);
     const page = ctx.page;
     ctx.etapa('preenchendo', 'Preenchendo formulário do RUPE');
@@ -37,7 +37,7 @@ class PortalTJMG extends BasePortal {
     const comarca = page.locator(F('comarcaCertidao2'));
     const opcoes = await comarca.locator('option').evaluateAll((os) => os.map((o) => ({ v: o.value, t: o.textContent.trim() })));
     const alvo = opcoes.find((o) => norm(o.t) === norm(pessoa.comarca));
-    if (!alvo) throw new ErroPortal(`Comarca "${pessoa.comarca}" não existe no TJMG. Corrija o cadastro (ex.: BELO HORIZONTE, CONTAGEM).`, { retentavel: false });
+    if (!alvo) throw new ErroPortal(`Comarca "${pessoa.comarca}" não existe no TJMG. Corrija o cadastro (ex.: BELO HORIZONTE, CONTAGEM).`, { retentavel: false, codigo: 'DADOS_INSUFICIENTES' });
     await comarca.selectOption(alvo.v);
 
     await page.locator(F('tipoDocPesquisado:0')).check();      // Pessoa FÍSICA
@@ -67,7 +67,7 @@ class PortalTJMG extends BasePortal {
     const res = await this.interpretarResultado(ctx, pdf);
     if (res) return res;
     const capt = ctx.capturarPdf(ctx.timeoutHumanoMs);
-    await ctx.intervencao({ tipo: 'navegador', instrucao: 'Confira a resposta do TJMG na tela. Se houver erro, corrija; depois clique em "Concluí".' });
+    await ctx.intervencao({ tipo: 'navegador', motivo: 'RESULTADO_NAO_RECONHECIDO', instrucao: 'Confira a resposta do TJMG na tela. Se houver erro, corrija; depois clique em "Concluí".' });
     const p2 = await Promise.race([capt, new Promise((ok) => setTimeout(() => ok(null), 4000))]);
     if (p2) return { pdf: p2 };
     const texto = await this.lerTexto(page);

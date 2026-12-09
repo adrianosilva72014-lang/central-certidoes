@@ -68,7 +68,7 @@ function ir(rota, doHash) {
   if (S.ivTimer && view !== 'intervencoes') { clearInterval(S.ivTimer); S.ivTimer = null; }
   $$('#menu a').forEach((a) => a.classList.toggle('ativo', a.dataset.view === view || (view === 'pessoa' && a.dataset.view === 'painel') || (view === 'cadastro' && a.dataset.view === 'painel')));
   $('#top-acoes').innerHTML = '';
-  ({ painel, pessoa, cadastro, intervencoes, documentos, portais: telaPortais, auditoria, usuarios }[view] || painel)(arg).catch((e) => toast(e.message, 'erro'));
+  ({ painel, pessoa, cadastro, intervencoes, documentos, portais: telaPortais, auditoria, usuarios, diagnostico }[view] || painel)(arg).catch((e) => toast(e.message, 'erro'));
 }
 
 // ---------------- Tempo real ----------------
@@ -158,6 +158,7 @@ async function pessoa(id, silencioso) {
   $('#titulo').textContent = p.nome;
   const ac = [];
   if (pode('documentos') && tarefas.some((t) => t.documento_id)) ac.push(`<a class="btn" href="/api/pessoas/${p.id}/zip">⇩ Baixar todas (ZIP)</a>`);
+  ac.push(`<a class="btn" href="#diagnostico/${p.id}">⚕ Diagnóstico</a>`);
   if (pode('cadastrar')) ac.push(`<a class="btn" href="#cadastro/${p.id}">✎ Editar</a>`);
   if (pode('solicitar')) ac.push('<button class="btn hero" id="bt-todas">⚡ BUSCAR TODAS AS CERTIDÕES</button>');
   $('#top-acoes').innerHTML = ac.join('');
@@ -195,7 +196,7 @@ function cardCertidao(po, tp, t, falta) {
     if (['erro', 'nova_tentativa'].includes(t.status) && pode('solicitar')) a.push(`<button class="btn sm" data-retry="${t.id}">Tentar novamente</button>`);
     if (['emitida', 'positiva', 'negativa', 'indisponivel'].includes(t.status) && pode('solicitar')) a.push(`<button class="btn sm ghost" data-reemitir="${t.id}">Nova emissão</button>`);
     if (['aguardando_orgao', 'solicitada', 'aguardando_intervencao', 'erro', 'nova_tentativa', 'indisponivel'].includes(t.status) && pode('documentos')) a.push(`<button class="btn sm" data-anexar="${t.id}">Anexar PDF recebido</button>`);
-    a.push(`<button class="btn sm ghost" data-hist="${t.id}">Histórico</button>`);
+    a.push(`<button class="btn sm ghost" data-diag="${t.id}">Diagnóstico</button>`);
   }
   return `<div class="cert">
     <div class="topo"><div><b>${esc(po.nome)}</b><br><small>${esc(tp.nome)} · emissão ${po.emissao === 'imediata' ? 'imediata' : 'posterior'}</small></div>${t ? st(t.status) : '<span class="st">Não solicitada</span>'}</div>
@@ -210,6 +211,7 @@ function ligarAcoesCert() {
   $$('[data-aut]').forEach((b) => (b.onclick = () => autenticidade(b.dataset.aut)));
   $$('[data-retry]').forEach((b) => (b.onclick = async () => { try { await api(`/api/tarefas/${b.dataset.retry}/tentar-novamente`, { method: 'POST', body: {} }); toast('Tarefa reenfileirada.', 'ok'); } catch (e) { toast(e.message, 'erro'); } }));
   $$('[data-reemitir]').forEach((b) => (b.onclick = async () => { if (!confirm('Solicitar uma NOVA emissão desta certidão?')) return; try { await api(`/api/tarefas/${b.dataset.reemitir}/tentar-novamente`, { method: 'POST', body: { forcar: true } }); toast('Nova emissão iniciada.', 'ok'); } catch (e) { toast(e.message, 'erro'); } }));
+  $$('[data-diag]').forEach((b) => (b.onclick = () => modalDiagnostico(b.dataset.diag)));
   $$('[data-hist]').forEach((b) => (b.onclick = async () => {
     const h = await api(`/api/tarefas/${b.dataset.hist}/historico`);
     abrirModal(`<h2>Histórico da solicitação</h2><div class="timeline">${h.map((e) => `<div><small>${dataBR(e.criado_em)}</small><span>${e.status ? st(e.status) + ' ' : ''}${esc(e.mensagem || '')}</span></div>`).join('')}</div>`);
@@ -358,6 +360,31 @@ async function documentos() {
     </tbody></table>` : '<div class="vazio">Nenhum documento capturado ainda.</div>'}</div>`;
   ligarAcoesCert();
   $$('[data-conferir-doc]').forEach((b) => (b.onclick = () => conferir(b.dataset.conferirDoc, Number(b.dataset.pessoa))));
+}
+
+// ---------------- Diagnóstico ----------------
+const CAT = { exigencia: ['Exigência do portal', 'var(--hum)'], tecnica: ['Falha técnica', 'var(--err)'], orgao: ['Depende do órgão', 'var(--warn)'], config: ['Configuração/cadastro', '#0369a1'], operador: ['Sem resposta humana', 'var(--mut)'] };
+async function diagnostico(pid) {
+  $('#titulo').textContent = 'Diagnóstico das certidões';
+  const d = await api('/api/diagnostico' + (pid ? `?pessoa=${pid}` : ''));
+  const r = d.resumo;
+  const k = (l, v, c = '') => `<div class="kpi ${c}"><small>${l}</small><b>${v}</b></div>`;
+  $('#view').innerHTML = `<div class="kpis">${k('Taxa de emissão', r.taxa_emissao + '%', 'ok')}${k('Emitidas', `${r.emitidas}/${r.total}`)}${k('Intervenções obrigatórias', r.intervencoes_obrigatorias, 'hum')}${k('Falhas técnicas', r.falhas_tecnicas, 'err')}${k('Dependem do órgão', r.dependem_do_orgao, 'warn')}${k('Configuração pendente', r.configuracao_pendente)}</div>
+  <div class="card">${d.linhas.length ? `<table class="tabela"><thead><tr><th>Portal</th><th>Etapa atual</th><th>Resultado</th><th>Motivo da falha</th><th>Última tentativa</th><th>Próxima ação</th></tr></thead><tbody>
+  ${d.linhas.map((l) => `<tr style="cursor:pointer" data-diag="${l.tarefa_id}"><td><b>${esc(l.portal_nome)}</b><br><small>${esc(l.tipo_nome || '')}</small></td><td>${esc(l.etapa_atual)}</td><td>${st(l.status)}</td>
+    <td>${l.motivo ? `<span style="color:${CAT[l.categoria] ? CAT[l.categoria][1] : 'inherit'};font-weight:600">${esc(l.motivo)}</span><br><small>${esc(CAT[l.categoria] ? CAT[l.categoria][0] : '')} · <span class="mono">${esc(l.codigo)}</span></small>${l.detalhe ? `<br><small>${esc(l.detalhe).slice(0, 160)}</small>` : ''}` : '—'}</td>
+    <td><small>${dataBR(l.ultima_tentativa)}<br>${l.tentativas} tentativa(s) · ${l.n_execucoes} execução(ões)</small></td><td><small>${esc(l.proxima_acao)}</small></td></tr>`).join('')}</tbody></table>` : '<div class="vazio">Nenhuma solicitação ainda.</div>'}</div>`;
+  $$('[data-diag]').forEach((b) => (b.onclick = () => modalDiagnostico(b.dataset.diag)));
+}
+async function modalDiagnostico(tid) {
+  const d = await api(`/api/tarefas/${tid}/diagnostico`);
+  const ic = (ok) => (ok === true ? '<b style="color:var(--ok)">✓</b>' : ok === false ? '<b style="color:var(--err)">✗</b>' : '<b style="color:var(--hum)">●</b>');
+  abrirModal(`<h2>Diagnóstico — ${esc(nomePortal(d.portal))} · ${esc(nomeTipo(d.portal, d.tipo))}</h2>
+    <div class="dados"><div><small>Resultado</small>${st(d.status)}</div><div><small>Etapa atual</small>${esc(d.etapa_atual)}</div><div><small>Motivo</small>${esc(d.motivo || '—')}</div><div><small>Próxima ação</small>${esc(d.proxima_acao)}</div></div>
+    <h3 style="margin-top:18px">Execuções (mais recente primeiro)</h3>
+    ${d.execucoes.length ? d.execucoes.map((e) => `<div class="card" style="margin-bottom:10px;padding:12px"><div class="linha" style="justify-content:space-between"><b>${dataBR(e.inicio)} · ${esc(e.modo)}</b><span class="mono">${esc(e.codigo || e.resultado || 'em andamento')}</span></div>
+      <div class="timeline" style="margin-top:8px">${e.passos.map((p) => `<div><small>${ic(p.ok)} ${esc(p.nome)}</small><span>${esc(p.detalhe || '')}</span></div>`).join('') || '<small class="mut">Sem etapas registradas.</small>'}</div>
+      ${e.detalhe ? `<p class="mut" style="font-size:12px;margin:8px 0 0">${esc(e.detalhe)}</p>` : ''}${e.url_final ? `<p class="mono mut" style="font-size:11px;margin:4px 0 0">${esc(e.url_final)}</p>` : ''}</div>`).join('') : '<p class="mut">Nenhuma execução registrada (versões anteriores à 1.0.5 não guardavam etapas).</p>'}`);
 }
 
 // ---------------- Portais ----------------

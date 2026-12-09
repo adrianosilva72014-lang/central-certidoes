@@ -40,6 +40,9 @@ module.exports = new PortalTSE({
     mae: { seletor: 'input[placeholder="Nome da mãe"]' },
     pai: { seletor: 'input[placeholder="Nome do pai"]' },
   },
+  // Em modo invisível o TSE não exibe a janela de autenticação; com o Chrome visível ela abre
+  // normalmente (verificado no navegador do usuário em 09/12/2026).
+  navegadorVisivel: true,
   esperarPor: 'input[placeholder="Nome do eleitor"]',   // a janela de autenticação abre alguns segundos depois
   botaoEnviar: /^entrar$/i,
   validadeDias: 30,

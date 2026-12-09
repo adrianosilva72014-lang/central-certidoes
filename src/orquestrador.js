@@ -17,6 +17,8 @@ const registro = require('./portals');
 const { ErroPortal, PortalIndisponivel, BasePortal } = require('./portals/base');
 const temConsulta = (p) => !!p && p.consultar !== BasePortal.prototype.consultar;
 const { analisarPdf } = require('./classificador');
+const diag = require('./diagnostico');
+const codigoFalta = (falta) => (falta.some((f) => /solicitante/i.test(f)) ? 'CONFIG_PENDENTE' : 'DADOS_INSUFICIENTES');
 const { FINAIS } = require('./status');
 
 const eventos = new EventEmitter();
@@ -77,7 +79,7 @@ function buscarTodas(pessoaId, usuarioId, filtroPortais) {
       const id = db.prepare('INSERT INTO tarefas (pessoa_id, lote_id, portal, tipo) VALUES (?,?,?,?)').run(pessoaId, lote, portal.id, tipo.id).lastInsertRowid;
       repo.atualizarTarefa(id, {}, 'Tarefa criada');
       if (falta.length) {
-        setStatus(id, 'erro', { erro: `Dados insuficientes: ${falta.join(', ')}`, mensagem: `Complete o cadastro: ${falta.join(', ')}` });
+        setStatus(id, 'erro', { erro: `Dados insuficientes: ${falta.join(', ')}`, mensagem: `Complete: ${falta.join(', ')}`, codigo_falha: codigoFalta(falta) });
         resumo.sem_dados.push(`${portal.nome} (${tipo.nome})`);
       } else { enfileirar(id); }
       resumo.criadas++;
@@ -124,14 +126,20 @@ function tentarPendencias() {
 // --------------------------------------------------------------------------
 // Execução
 // --------------------------------------------------------------------------
-let navegadorVisivel = null;
-async function obterNavegador() {
-  const visivel = repo.lerConfig('navegador_visivel') === '1' || !config.headless;
-  if (navegador && navegador.isConnected() && navegadorVisivel === visivel) return navegador;
-  if (navegador && navegador.isConnected() && ativos <= 1) await navegador.close().catch(() => {});
-  navegadorVisivel = visivel;
+const navegadores = {};
+async function obterNavegador(forcarVisivel) {
+  const visivel = forcarVisivel || repo.lerConfig('navegador_visivel') === '1' || !config.headless;
+  const chave = visivel ? 'visivel' : 'oculto';
+  if (navegadores[chave] && navegadores[chave].isConnected()) return navegadores[chave];
+  try { navegadores[chave] = await abrirNavegador(visivel); }
+  catch (e) { if (!visivel) throw e; navegadores[chave] = await abrirNavegador(false); } // sem tela disponível: segue em segundo plano
+  navegador = navegadores[chave];
+  return navegador;
+}
+async function abrirNavegador(visivel) {
+  let navegador;
   const { chromium } = require('playwright');
-  const opts = { headless: !visivel, args: ['--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage'] };
+  const opts = { headless: !visivel, args: ['--disable-dev-shm-usage'] };
   if (config.chromePath && require('fs').existsSync(config.chromePath)) opts.executablePath = config.chromePath;
   else { try { navegador = await chromium.launch(opts); return navegador; } catch { opts.channel = 'chrome'; } }
   navegador = await chromium.launch(opts);
@@ -154,25 +162,31 @@ async function processar(id) {
   if (!portal) return setStatus(id, 'erro', { erro: `Portal "${t.portal}" não registrado.` });
   const pessoa = repo.lerPessoa(t.pessoa_id);
   const falta = registro.faltantes(portal, pessoa);
-  if (falta.length) return setStatus(id, 'erro', { erro: `Dados insuficientes: ${falta.join(', ')}`, mensagem: `Complete o cadastro: ${falta.join(', ')}` });
+  if (falta.length) return setStatus(id, 'erro', { erro: `Dados insuficientes: ${falta.join(', ')}`, mensagem: `Complete: ${falta.join(', ')}`, codigo_falha: codigoFalta(falta) });
 
   const consulta = ['aguardando_orgao', 'solicitada'].includes(t.status); // já enviada: só consulta, nunca reenvia
   if (consulta && !temConsulta(portal)) {
     return setStatus(id, 'aguardando_orgao', { mensagem: 'Aguardando o órgão. Quando o PDF chegar (ex.: por e-mail), anexe-o aqui.' });
   }
-  setStatus(id, 'em_processamento', { tentativas: t.tentativas + 1, erro: null, mensagem: consulta ? 'Consultando andamento' : 'Robô iniciado' });
+  setStatus(id, 'em_processamento', { tentativas: t.tentativas + 1, erro: null, codigo_falha: null, mensagem: consulta ? 'Consultando andamento' : 'Robô iniciado' });
+  const exec = new diag.Execucao(id, consulta ? 'consulta' : 'emissao');
 
   let context;
   const pdfsCapturados = [];
   let esperandoPdf = [];
   try {
-    const browser = await obterNavegador();
-    context = await browser.newContext({ acceptDownloads: true, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', viewport: { width: 1280, height: 900 } });
+    let browser;
+    try { browser = await obterNavegador(!!portal.navegadorVisivel); } catch (e) { throw Object.assign(e, { codigo: 'NAVEGADOR' }); }
+    context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: true, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', viewport: { width: 1280, height: 900 } });
     context.setDefaultTimeout(20000);
 
     // Captura de PDF por qualquer via: download, resposta HTTP ou aba nova
+    const vistos = new Set();
     const receberPdf = (buf, nome) => {
       if (!buf || buf.subarray(0, 4).toString() !== '%PDF') return;
+      const h = require('crypto').createHash('sha256').update(buf).digest('hex');
+      if (vistos.has(h)) return;                       // mesmo PDF chegando por dois caminhos
+      vistos.add(h);
       pdfsCapturados.push({ buf, nome });
       const w = esperandoPdf; esperandoPdf = []; w.forEach((r) => r({ buf, nome }));
     };
@@ -192,10 +206,21 @@ async function processar(id) {
       });
     };
     context.on('page', ligarPagina);
+    // PDF aberto direto na aba (visualizador do Chrome), inclusive resposta de POST: lê a resposta oficial
+    await context.route('**/*', async (route) => {
+      const req = route.request();
+      if (!['document', 'xhr', 'fetch'].includes(req.resourceType())) return route.continue();
+      let resp;
+      try { resp = await route.fetch(); } catch { return route.continue().catch(() => {}); }
+      const ct = (resp.headers()['content-type'] || '').toLowerCase();
+      if (/application\/(pdf|octet-stream|x-pdf)/.test(ct)) { try { receberPdf(await resp.body(), path.basename(new URL(req.url()).pathname) || 'certidao.pdf'); } catch { /* ignora */ } }
+      return route.fulfill({ response: resp }).catch(() => {});
+    });
     const page = await context.newPage();
 
     const ctx = {
-      page, pessoa, tarefa: t, tipo: t.tipo, portal,
+      page, pessoa, tarefa: t, tipo: t.tipo, portal, exec,
+      passo: (etapa, ok, detalhe) => exec.passo(etapa, ok, detalhe),
       timeoutHumanoMs: config.humanTimeoutMin * 60000,
       etapa: (etapa, msg) => { repo.atualizarTarefa(id, { etapa, mensagem: msg }); emitir('tarefa', { id, pessoa_id: t.pessoa_id, status: 'em_processamento', mensagem: msg }); },
       capturarPdf: (timeout) => new Promise((resolve) => {
@@ -212,19 +237,43 @@ async function processar(id) {
       const prox = new Date(Date.now() + 6 * 3600e3).toISOString().replace('T', ' ').slice(0, 19);
       return setStatus(id, 'aguardando_orgao', { proxima_consulta: prox, mensagem: !temConsulta(portal) ? 'Aguardando o órgão. Quando o PDF chegar (ex.: por e-mail), anexe-o aqui.' : 'Ainda em análise no órgão.' });
     }
-    await concluir(id, t, portal, r);
+    await concluir(id, t, portal, r, exec, pessoa);
+    exec.finalizar(repo.tarefa(id).status, null, null, context.pages().slice(-1)[0] && context.pages().slice(-1)[0].url());
   } catch (e) {
-    await tratarErro(id, t, e, context);
+    await tratarErro(id, t, e, context, exec);
   } finally {
     if (context) await context.close().catch(() => {});
   }
 }
 
-async function concluir(id, t, portal, r) {
+const normal = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+/** O documento é desta pessoa? (nome completo, primeiro+último nome, ou CPF) */
+function documentoConfere(texto, pessoa) {
+  const t = normal(texto), digitos = String(texto || '').replace(/\D/g, '');
+  if (!t) return null;                                   // PDF sem texto (imagem): não dá para validar sozinho
+  const nome = normal(pessoa.nome), partes = nome.split(' ');
+  if (t.includes(nome)) return true;
+  if (partes.length > 1 && t.includes(partes[0]) && t.includes(partes[partes.length - 1])) return true;
+  if (pessoa.cpf && digitos.includes(String(pessoa.cpf).replace(/\D/g, ''))) return true;
+  return false;
+}
+
+async function concluir(id, t, portal, r, exec, pessoa) {
+  const passo = (e, ok, d) => exec && exec.passo(e, ok, d);
   if (r.protocolo) repo.atualizarTarefa(id, { protocolo: r.protocolo }, `Protocolo: ${r.protocolo}`);
   if (r.pdf) {
-    const analise = await analisarPdf(r.pdf.buf);
-    repo.salvarDocumento({ tarefaId: id, pessoaId: t.pessoa_id, buffer: r.pdf.buf, nomeOriginal: r.pdf.nome, origem: 'robo', textoResumo: analise.texto.slice(0, 4000) });
+    passo('documento_emitido', true, r.pdf.nome);
+    let analise;
+    try { analise = await analisarPdf(r.pdf.buf); } catch (e) { passo('pdf_baixado', false, e.message); throw Object.assign(new ErroPortal(e.message), { codigo: 'PDF_INVALIDO' }); }
+    passo('pdf_baixado', true, `${Math.round(r.pdf.buf.length / 1024)} KB`);
+    repo.salvarDocumento({ tarefaId: id, pessoaId: t.pessoa_id, buffer: r.pdf.buf, nomeOriginal: r.pdf.nome, origem: r.pdf.nome === 'certidao-tela.pdf' ? 'tela' : 'robo', textoResumo: analise.texto.slice(0, 4000) });
+    passo('armazenado', true, 'PDF criptografado salvo no cadastro');
+    const confere = pessoa ? documentoConfere(analise.texto, pessoa) : null;
+    if (confere === false) {
+      passo('validado', false, 'nome/CPF da pessoa não encontrado no documento');
+      return setStatus(id, 'erro', { erro: 'O PDF obtido não menciona o nome nem o CPF desta pessoa.', codigo_falha: 'DOCUMENTO_NAO_CONFERE', mensagem: 'PDF guardado para conferência — não foi marcado como emitido.' });
+    }
+    passo('validado', confere === null ? null : true, confere === null ? 'PDF sem texto: conferir manualmente' : `pessoa confere; código ${analise.codigo_validacao || 'não encontrado'}`);
     let validade = analise.validade_ate;
     const emitida = analise.emitida_em || new Date().toISOString().slice(0, 10);
     if (!validade && portal.validadeDias && analise.emitida_em) { const d = new Date(emitida); d.setDate(d.getDate() + portal.validadeDias); validade = d.toISOString().slice(0, 10); }
@@ -234,6 +283,7 @@ async function concluir(id, t, portal, r) {
     });
   }
   if (r.status === 'aguardando_orgao') {
+    passo('documento_emitido', null, 'emissão posterior pelo órgão');
     const prox = new Date(Date.now() + 6 * 3600e3).toISOString().replace('T', ' ').slice(0, 19);
     return setStatus(id, 'aguardando_orgao', { proxima_consulta: prox, etapa: 'protocolada', mensagem: r.mensagem || 'Aguardando o órgão.' });
   }
@@ -241,7 +291,9 @@ async function concluir(id, t, portal, r) {
   throw new ErroPortal('Resultado desconhecido do robô.');
 }
 
-async function tratarErro(id, t, e, context) {
+async function tratarErro(id, t, e, context, exec) {
+  const codigo = e instanceof IntervencaoCancelada ? 'CANCELADA' : e instanceof IntervencaoExpirada ? 'SEM_RESPOSTA_HUMANA' : diag.classificar(e);
+  const fim = (status, captura2) => { if (exec) exec.finalizar(status, codigo, e && e.message, context && context.pages().slice(-1)[0] && context.pages().slice(-1)[0].url(), captura2); };
   let captura = null;
   try {
     const pg = context && context.pages().slice(-1)[0];
@@ -249,6 +301,8 @@ async function tratarErro(id, t, e, context) {
   } catch { captura = null; }
   const atual = repo.tarefa(id);
   const tentativas = atual.tentativas;
+  repo.atualizarTarefa(id, { codigo_falha: codigo });
+  fim(codigo, captura);
   if (e instanceof IntervencaoCancelada) return setStatus(id, 'nova_tentativa', { erro: 'Intervenção cancelada pelo operador.', mensagem: 'Cancelada — use "Tentar novamente".' });
   if (e instanceof IntervencaoExpirada) return setStatus(id, 'nova_tentativa', { erro: 'Tempo de intervenção humana esgotado.', mensagem: 'Ninguém respondeu a verificação a tempo.' });
   const msg = (e && e.message ? e.message : String(e)).split('\n')[0].slice(0, 400);
@@ -257,7 +311,7 @@ async function tratarErro(id, t, e, context) {
   const retentavel = !(e instanceof ErroPortal) || e.retentavel;
   if (retentavel && tentativas < config.maxTentativas) {
     const atraso = Math.min(30, 2 ** tentativas) * 60000; // 2, 4, 8... min
-    setStatus(id, 'nova_tentativa', { erro: detalhe, mensagem: `${e instanceof PortalIndisponivel ? 'Portal fora do ar' : 'Falha'}: nova tentativa automática em ${atraso / 60000} min.` });
+    setStatus(id, 'nova_tentativa', { erro: detalhe, mensagem: `${diag.CODIGOS[codigo].texto}: nova tentativa automática em ${atraso / 60000} min.` });
     return enfileirar(id, atraso);
   }
   // Interrompida após o envio num portal de emissão posterior: confirmar com humano antes de reenviar
@@ -270,14 +324,17 @@ async function tratarErro(id, t, e, context) {
 // --------------------------------------------------------------------------
 // Intervenção humana
 // --------------------------------------------------------------------------
-async function abrirIntervencao(tarefaId, ctx, { tipo, instrucao, elemento }) {
+async function abrirIntervencao(tarefaId, ctx, opts) {
+  const { tipo, instrucao, elemento } = opts;
   const page = ctx.page;
   const captura = `iv-${tarefaId}-${Date.now()}.png`;
   try {
     if (elemento) await elemento.screenshot({ path: path.join(config.shotsDir, captura) });
     else await page.screenshot({ path: path.join(config.shotsDir, captura) });
   } catch { await page.screenshot({ path: path.join(config.shotsDir, captura) }).catch(() => {}); }
-  const ivId = db.prepare('INSERT INTO intervencoes (tarefa_id, tipo, instrucao, captura) VALUES (?,?,?,?)').run(tarefaId, tipo, instrucao, captura).lastInsertRowid;
+  const motivo = opts.motivo || diag.MOTIVO_INTERVENCAO[tipo];
+  const ivId = db.prepare('INSERT INTO intervencoes (tarefa_id, tipo, instrucao, captura, motivo) VALUES (?,?,?,?,?)').run(tarefaId, tipo, instrucao, captura, motivo).lastInsertRowid;
+  if (ctx.exec) ctx.exec.intervencao(tipo, opts.detalhe);
   setStatus(tarefaId, 'aguardando_intervencao', { mensagem: instrucao });
   emitir('intervencao', { id: ivId, tarefa_id: tarefaId, tipo });
 
@@ -399,6 +456,6 @@ function iniciar() {
   setInterval(rotinaPeriodica, 30 * 60000).unref();
 }
 
-async function encerrar() { if (navegador) await navegador.close().catch(() => {}); }
+async function encerrar() { for (const b of Object.values(navegadores)) await b.close().catch(() => {}); }
 
 module.exports = { eventos, buscarTodas, tentarNovamente, tentarPendencias, enfileirar, agirIntervencao, telaIntervencao, iniciar, encerrar, intervencoesAtivas, retomar };
