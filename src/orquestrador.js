@@ -336,7 +336,7 @@ async function abrirIntervencao(tarefaId, ctx, opts) {
   const ivId = db.prepare('INSERT INTO intervencoes (tarefa_id, tipo, instrucao, captura, motivo) VALUES (?,?,?,?,?)').run(tarefaId, tipo, instrucao, captura, motivo).lastInsertRowid;
   if (ctx.exec) ctx.exec.intervencao(tipo, opts.detalhe);
   setStatus(tarefaId, 'aguardando_intervencao', { mensagem: instrucao });
-  emitir('intervencao', { id: ivId, tarefa_id: tarefaId, tipo });
+  emitir('intervencao', { id: ivId, tarefa_id: tarefaId, tipo_intervencao: tipo });
 
   ativos--; bombear();          // libera a vaga enquanto espera o humano
   try {
@@ -363,7 +363,7 @@ function fecharIntervencao(ivId, status, usuarioId) {
 function criarVerificacaoEnvio(tarefaId, instrucao) {
   const ivId = db.prepare("INSERT INTO intervencoes (tarefa_id, tipo, instrucao) VALUES (?, 'verificar_envio', ?)").run(tarefaId, instrucao).lastInsertRowid;
   setStatus(tarefaId, 'aguardando_intervencao', { mensagem: instrucao });
-  emitir('intervencao', { id: ivId, tarefa_id: tarefaId, tipo: 'verificar_envio' });
+  emitir('intervencao', { id: ivId, tarefa_id: tarefaId, tipo_intervencao: 'verificar_envio' });
 }
 
 async function telaIntervencao(ivId) {

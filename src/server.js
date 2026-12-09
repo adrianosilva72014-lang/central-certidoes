@@ -17,6 +17,7 @@ const { analisarPdf } = require('./classificador');
 const C = require('./crypto');
 const agente = require('./agente');
 const diag = require('./diagnostico');
+const notificador = require('./notificador');
 
 const app = express();
 app.disable('x-powered-by');
@@ -311,6 +312,27 @@ app.get('/api/configuracoes', auth.exigir('usuarios'), (req, res) => {
     ia_provedor: ia.provedor, ia_modelo: ia.modelo, ia_chave: ia.chave ? '••••' + ia.chave.slice(-4) : '',
     provedores: Object.fromEntries(Object.entries(agente.PROVEDORES).map(([k, v]) => [k, { nome: v.nome, modelo: v.modelo, chave: v.chave }])) });
 });
+app.get('/api/configuracoes/avisos', auth.exigir('usuarios'), (req, res) => {
+  const c = notificador.cfg();
+  res.json({ canal: c.canal, telefone: c.telefone, topico: c.topico, apikey: c.apikey ? '••••' : '', url_base: c.url_base, ips: c.ips, url_salva: !!repo.lerConfig('notif_url_base') });
+});
+app.put('/api/configuracoes/avisos', auth.exigir('usuarios'), h((req, res) => {
+  const b = req.body || {};
+  if (b.canal !== undefined && !['', 'whatsapp', 'ntfy'].includes(b.canal)) return res.status(400).json({ erro: 'Canal inválido.' });
+  if (b.canal !== undefined) repo.gravarConfig('notif_canal', b.canal);
+  if (b.telefone !== undefined) repo.gravarConfig('notif_telefone', String(b.telefone).replace(/[^\d+]/g, ''));
+  if (b.apikey) repo.gravarConfig('notif_apikey', String(b.apikey).trim());
+  if (b.topico !== undefined) repo.gravarConfig('notif_topico', String(b.topico).trim().replace(/[^\w-]/g, ''));
+  if (b.url_base !== undefined) repo.gravarConfig('notif_url_base', String(b.url_base).trim());
+  repo.auditar(req.usuario.id, 'editar_avisos', b.canal || null, null, ip(req));
+  res.json({ ok: true });
+}));
+app.post('/api/configuracoes/avisos/teste', auth.exigir('usuarios'), h(async (req, res) => {
+  const ok = await notificador.enviar('Central de Certidões: aviso de teste. Se você recebeu, está tudo certo! ✅', `${notificador.cfg().url_base}/#intervencoes`)
+    .catch((e) => { throw Object.assign(e, { status: 502 }); });
+  if (!ok) return res.status(400).json({ erro: 'Escolha um canal e preencha os dados antes de testar.' });
+  res.json({ ok: true });
+}));
 app.put('/api/configuracoes/navegador', auth.exigir('usuarios'), h((req, res) => {
   repo.gravarConfig('navegador_visivel', req.body && req.body.visivel ? '1' : '');
   repo.auditar(req.usuario.id, 'editar_navegador', null, { visivel: !!(req.body && req.body.visivel) }, ip(req));
@@ -362,6 +384,7 @@ app.use('/api', (req, res) => res.status(404).json({ erro: 'Rota não encontrada
 
 function iniciar() {
   orq.iniciar();
+  notificador.iniciar(orq.eventos);
   setInterval(aplicarRetencao, 24 * 3600e3).unref();
   aplicarRetencao();
   // Hospedagens sem terminal (ex.: Render grátis): cria o 1º administrador a partir das variáveis de ambiente

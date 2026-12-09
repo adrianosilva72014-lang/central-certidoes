@@ -17,6 +17,7 @@ process.env.PORTAIS_TESTE = 'true';
 process.env.HEADLESS = 'true';
 process.env.CHROME_PATH = process.env.CHROME_PATH || ['/usr/bin/google-chrome', '/usr/bin/chromium'].find((p) => fs.existsSync(p)) || '';
 process.env.INTERVENCAO_TIMEOUT_MIN = '2';
+process.env.NOTIF_AGRUPAR_MS = '1500';
 const gerarPdf = require('./fixtures/pdf');
 
 // ------------------- portal simulado -------------------
@@ -246,4 +247,22 @@ test('não marca como emitida um PDF que não é da pessoa', async () => {
   await api(`/api/intervencoes/${iv.id}/acao`, { method: 'POST', body: { acao: 'resposta', texto: 'X7K9' } });
   const t = await esperar(async () => (await tarefas(pid)).find((x) => x.portal === 't_outro' && ['erro', 'negativa', 'emitida', 'nova_tentativa'].includes(x.status)));
   assert.strictEqual(t.status, 'erro'); assert.strictEqual(t.codigo_falha, 'DOCUMENTO_NAO_CONFERE');
+});
+
+test('avisos no celular: verificações pendentes viram UMA mensagem com link', async () => {
+  const recebidas = [];
+  const mock = express(); mock.use(express.text({ type: '*/*' }));
+  mock.post('/aviso', (q, r) => { recebidas.push(q.body); r.send('ok'); });
+  const s = mock.listen(3994);
+  process.env.NOTIF_URL_TESTE = 'http://127.0.0.1:3994/aviso';
+  try {
+    assert.strictEqual((await api('/api/configuracoes/avisos', { method: 'PUT', body: { canal: 'ntfy', topico: 'teste-escola', url_base: 'http://192.168.0.10:3991' } })).status, 200);
+    await api(`/api/pessoas/${pid}/buscar-todas`, { method: 'POST', body: { portais: ['t_presencial'] } });
+    const msg = await esperar(async () => recebidas.find((m) => /verifica/.test(m)), 60000);
+    assert.match(msg, /Portal Teste presencial — MARIA/);
+    assert.match(msg, /http:\/\/192\.168\.0\.10:3991\/#intervencoes/);
+    assert.ok(!/52998224725|529\.982/.test(msg), 'sem CPF na mensagem');
+    const iv = (await api('/api/intervencoes')).body.find((x) => x.portal === 't_presencial');
+    if (iv) await api(`/api/intervencoes/${iv.id}/acao`, { method: 'POST', body: { acao: 'resposta', texto: 'X7K9' } });
+  } finally { delete process.env.NOTIF_URL_TESTE; s.close(); }
 });

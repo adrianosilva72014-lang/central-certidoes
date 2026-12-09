@@ -175,3 +175,12 @@ main{min-width:0}
 .ia-sugestoes button{border:1px solid var(--line);background:#fff;border-radius:99px;padding:4px 10px;font-size:12px;cursor:pointer;color:#334155}
 .ia-form{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}
 @media (max-width:860px){.ia-painel{right:12px;bottom:84px}.ia-botao{right:14px;bottom:14px}}
+
+/* Intervenções no celular: a tela para resolver aparece primeiro */
+@media (max-width:860px){
+  #view:has(#painel-iv){display:flex;flex-direction:column}
+  #painel-iv{order:-1}
+  .tela-wrap{max-height:none}
+  .captcha-img{max-width:100%}
+  .iv .linha input{min-width:0}
+}

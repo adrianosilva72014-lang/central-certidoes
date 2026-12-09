@@ -397,6 +397,17 @@ async function telaPortais() {
     <label>CPF<input name="tjmg_cpf" placeholder="${cfg.tjmg_cpf ? esc(cfg.tjmg_cpf) + ' (salvo)' : ''}" ${cfg.tjmg_cpf ? '' : 'required'}></label>
     <label>E-mail<input name="tjmg_email" type="email" value="${esc(cfg.tjmg_email)}" required></label></div>
     <p class="erro" id="cfg-erro"></p><button class="btn primary">Salvar</button></form>
+    <form class="card" id="f-av"><h2>Avisos no celular</h2>
+    <p class="mut" style="margin-top:-6px">Quando um portal pedir CAPTCHA ou código, a Central manda UM aviso com todas as verificações pendentes e um link para resolver pelo celular.</p>
+    <div class="form-grid"><label>Canal<select name="canal"><option value="">Desligado</option><option value="whatsapp">WhatsApp (CallMeBot, grátis)</option><option value="ntfy">App ntfy (grátis, Android/iPhone)</option></select></label>
+    <label class="av-wa">Seu WhatsApp (com DDI)<input name="telefone" placeholder="+5531999999999"></label>
+    <label class="av-wa">Chave CallMeBot<input name="apikey" type="password" autocomplete="off"></label>
+    <label class="av-ntfy">Tópico ntfy (nome secreto)<input name="topico" placeholder="ex.: escolabrasil-certidoes-8f3k2"></label>
+    <label class="full">Endereço que o celular usa para abrir a Central<input name="url_base"></label></div>
+    <p class="mut av-wa" style="font-size:12px">Ativar o WhatsApp (uma vez): siga as instruções em <a href="https://www.callmebot.com/blog/free-api-whatsapp-messages/" target="_blank" rel="noopener noreferrer">callmebot.com</a> — você manda uma mensagem de autorização para o número deles e recebe a sua chave. Cole a chave acima.</p>
+    <p class="mut av-ntfy" style="font-size:12px">Instale o app <b>ntfy</b> no celular, toque em “+” e assine o mesmo tópico digitado acima.</p>
+    <p class="mut" style="font-size:12px" id="av-ip"></p>
+    <p class="erro" id="av-erro"></p><div class="linha"><button class="btn primary">Salvar avisos</button><button type="button" class="btn" id="av-teste">Enviar aviso de teste</button></div></form>
     <div class="card"><h2>Navegador dos robôs</h2>
     <label style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" id="nav-visivel" style="width:auto" ${cfg.navegador_visivel ? 'checked' : ''}> Mostrar as janelas do Chrome enquanto os robôs trabalham</label>
     <p class="mut" style="font-size:12px;margin:8px 0 0">Recomendado se algum portal (ex.: TSE) não mostrar o formulário: os robôs passam a usar uma janela normal do Chrome, que você pode acompanhar e onde pode resolver verificações diretamente.</p></div>
@@ -409,6 +420,16 @@ async function telaPortais() {
     <p class="erro" id="ia-erro"></p><div class="linha"><button class="btn primary">Salvar IA</button>${cfg.ia_chave ? '<button type="button" class="btn danger" id="ia-remover">Remover chave</button>' : ''}</div></form>` : '') + `<div class="portais-grid">${S.portais.map((p) => `<div class="cert"><div class="topo"><b>${esc(p.nome)}</b><span class="st">${p.emissao === 'imediata' ? 'Emissão imediata' : 'Emissão posterior'}</span></div>
     <small>${esc(p.orgao)}</small><a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="mono" style="font-size:11.5px;word-break:break-all">${esc(p.url)}</a>
     <div class="meta"><span>Certidões: ${p.tipos.map((t) => esc(t.nome)).join(', ')}</span><span>Exige: ${p.obrigatorios.map((c) => NOMES_CAMPOS[c] || c).join(', ')}</span>${p.opcionais.length ? `<span>Opcional: ${p.opcionais.map((c) => NOMES_CAMPOS[c] || c).join(', ')}</span>` : ''}</div></div>`).join('')}</div>`;
+  if ($('#f-av')) {
+    const f = $('#f-av'); const av = await api('/api/configuracoes/avisos');
+    f.canal.value = av.canal || ''; f.telefone.value = av.telefone || ''; f.topico.value = av.topico || ''; f.url_base.value = av.url_base || '';
+    if (av.apikey) f.apikey.placeholder = 'salva';
+    $('#av-ip').innerHTML = `O celular precisa estar no <b>mesmo Wi-Fi</b> deste computador. Na primeira vez, se o Windows perguntar sobre o firewall do Node.js, clique em <b>Permitir</b>.${av.ips.length > 1 ? ' IPs deste computador: ' + av.ips.map(esc).join(', ') : ''}`;
+    const mostrar = () => { $$('.av-wa').forEach((e) => e.classList.toggle('hidden', f.canal.value !== 'whatsapp')); $$('.av-ntfy').forEach((e) => e.classList.toggle('hidden', f.canal.value !== 'ntfy')); };
+    f.canal.onchange = mostrar; mostrar();
+    f.onsubmit = async (e) => { e.preventDefault(); try { await api('/api/configuracoes/avisos', { method: 'PUT', body: Object.fromEntries(new FormData(f)) }); toast('Avisos salvos.', 'ok'); } catch (er) { $('#av-erro').textContent = er.message; } };
+    $('#av-teste').onclick = async () => { $('#av-erro').textContent = ''; try { await api('/api/configuracoes/avisos', { method: 'PUT', body: Object.fromEntries(new FormData(f)) }); await api('/api/configuracoes/avisos/teste', { method: 'POST' }); toast('Aviso de teste enviado. Confira o celular.', 'ok'); } catch (er) { $('#av-erro').textContent = er.message; } };
+  }
   if ($('#nav-visivel')) $('#nav-visivel').onchange = async (e) => { await api('/api/configuracoes/navegador', { method: 'PUT', body: { visivel: e.target.checked } }); toast(e.target.checked ? 'Os robôs vão usar janelas visíveis do Chrome.' : 'Os robôs vão trabalhar em segundo plano.', 'ok'); };
   if ($('#f-ia')) {
     const f = $('#f-ia');
