@@ -1,10 +1,31 @@
 'use strict';
-const Database = require('better-sqlite3');
+// SQLite nativo do Node (sem compilação) — permite empacotar como software Windows.
+const _emit = process.emitWarning;
+process.emitWarning = (w, ...a) => { if (/SQLite/i.test(String(w && w.message ? w.message : w))) return; return _emit.call(process, w, ...a); };
+const { DatabaseSync } = require('node:sqlite');
 const config = require('./config');
 
-const db = new Database(config.dbFile);
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+const raw = new DatabaseSync(config.dbFile);
+raw.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+
+// Camada compatível com a API usada no projeto (prepare().run/get/all, exec)
+function prepare(sql) {
+  const st = raw.prepare(sql);
+  const nomes = new Set([...sql.matchAll(/[@:$]([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]));
+  const ajustar = (args) => args.map((a) => {
+    if (a && typeof a === 'object' && !Array.isArray(a) && !Buffer.isBuffer(a)) {
+      const o = {}; for (const k of Object.keys(a)) if (nomes.has(k)) o[k] = a[k] === undefined ? null : a[k]; return o;
+    }
+    return a === undefined ? null : a;
+  });
+  const plain = (r) => (r ? { ...r } : r);
+  return {
+    run: (...a) => { const r = st.run(...ajustar(a)); return { changes: Number(r.changes), lastInsertRowid: Number(r.lastInsertRowid) }; },
+    get: (...a) => plain(st.get(...ajustar(a))),
+    all: (...a) => st.all(...ajustar(a)).map(plain),
+  };
+}
+const db = { prepare, exec: (sql) => raw.exec(sql), close: () => raw.close() };
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS usuarios (

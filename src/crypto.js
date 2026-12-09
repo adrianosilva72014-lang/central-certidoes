@@ -8,9 +8,13 @@ function keys() {
   if (KEY_ENC) return;
   let master = config.masterKey;
   if (!/^[0-9a-f]{64}$/i.test(master)) {
-    if (process.env.NODE_ENV === 'production') throw new Error('MASTER_KEY ausente ou inválida (64 caracteres hex).');
-    console.warn('[seguranca] MASTER_KEY não definida — usando chave de DESENVOLVIMENTO. Não use em produção.');
-    master = crypto.createHash('sha256').update('dev-only-central-certidoes').digest('hex');
+    const fs = require('fs');
+    if (fs.existsSync(config.keyFile)) master = fs.readFileSync(config.keyFile, 'utf8').trim();
+    if (!/^[0-9a-f]{64}$/i.test(master)) {
+      master = crypto.randomBytes(32).toString('hex');
+      fs.writeFileSync(config.keyFile, master, { mode: 0o600, flag: 'wx' });
+      console.log(`[seguranca] Chave mestra criada em ${config.keyFile} — FAÇA BACKUP deste arquivo.`);
+    }
   }
   const m = Buffer.from(master, 'hex');
   KEY_ENC = crypto.createHmac('sha256', m).update('enc').digest();

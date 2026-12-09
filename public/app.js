@@ -34,7 +34,18 @@ $('#form-login').addEventListener('submit', async (e) => {
 $('#sair').onclick = async () => { await api('/api/logout', { method: 'POST' }).catch(() => {}); location.reload(); };
 $('#abrir-menu').onclick = () => $('.side').classList.toggle('aberta');
 
+$('#form-setup').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('#setup-erro').textContent = '';
+  try { await api('/api/setup', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) }); $('#setup').classList.add('hidden'); iniciar(); }
+  catch (er) { $('#setup-erro').textContent = er.message; }
+});
+
 async function iniciar() {
+  const su = await fetch('/api/setup').then((r) => r.json()).catch(() => ({}));
+  if (su.precisa) {
+    $('#setup-info').innerHTML = su.chave ? `Seus dados ficam criptografados em <b>${esc(su.dados)}</b>. Faça backup periódico dessa pasta — a chave de segurança está nela (<b>${esc(su.chave.split(/[\\/]/).pop())}</b>).` : 'Seus dados ficam criptografados no servidor.';
+    $('#setup').classList.remove('hidden'); return;
+  }
   try { const me = await api('/api/me'); S.usuario = me.usuario; S.perms = me.permissoes; } catch { return mostrarLogin(); }
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
   $('#me').innerHTML = `<b style="color:#fff">${esc(S.usuario.nome)}</b><br><small>${esc(S.usuario.papel)}</small>`;

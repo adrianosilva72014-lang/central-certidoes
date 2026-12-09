@@ -18,6 +18,18 @@
   </form>
 </div>
 
+<div id="setup" class="login hidden">
+  <form id="form-setup" class="login-card">
+    <div class="brand big"><span class="logo">✓</span><div><b>Bem-vindo à Central de Certidões</b><small>Primeiro acesso · crie o administrador</small></div></div>
+    <label>Seu nome<input name="nome" required></label>
+    <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
+    <label>Senha (mínimo 10 caracteres)<input name="senha" type="password" minlength="10" autocomplete="new-password" required></label>
+    <p class="alerta info" id="setup-info" style="font-size:12px"></p>
+    <p class="erro" id="setup-erro"></p>
+    <button class="btn primary w100">Criar e entrar</button>
+  </form>
+</div>
+
 <div id="app" class="app hidden">
   <aside class="side">
     <div class="brand"><span class="logo">✓</span><div><b>Central de Certidões</b><small>Escola Brasil</small></div></div>

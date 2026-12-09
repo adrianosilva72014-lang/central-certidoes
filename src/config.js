@@ -3,11 +3,11 @@ const path = require('path');
 const fs = require('fs');
 
 // Carrega .env simples (sem dependência externa)
-const envFile = path.join(__dirname, '..', '.env');
-if (fs.existsSync(envFile)) {
+for (const envFile of [process.env.CONFIG_FILE, path.join(__dirname, '..', '.env')].filter(Boolean)) {
+  if (!fs.existsSync(envFile)) continue;
   for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (m && process.env[m[1]] === undefined && m[2] !== '') process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
   }
 }
 
@@ -22,6 +22,8 @@ module.exports = {
   shotsDir: path.join(dataDir, 'capturas'),         // capturas para intervenção humana
   // Chave mestra AES-256 (64 hex). OBRIGATÓRIA em produção.
   masterKey: process.env.MASTER_KEY || '',
+  // Sem MASTER_KEY: a chave é gerada uma vez e guardada neste arquivo (faça backup dele!)
+  keyFile: process.env.KEY_FILE || path.join(dataDir, 'chave-mestra.key'),
   // Navegador: headless=false mostra a janela no PC do servidor (bom para CAPTCHA de clique)
   headless: process.env.HEADLESS !== 'false',
   chromePath: process.env.CHROME_PATH || undefined,

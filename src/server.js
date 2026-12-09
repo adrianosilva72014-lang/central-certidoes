@@ -49,6 +49,18 @@ app.post('/api/logout', auth.exigir(), h((req, res) => {
   repo.auditar(req.usuario.id, 'logout', null, null, ip(req));
   res.set('Set-Cookie', auth.cookieSessao('', 0)).json({ ok: true });
 }));
+// Primeiro acesso: cria o administrador pela própria tela (só funciona enquanto não há usuários)
+app.get('/api/setup', (req, res) => res.json({ precisa: !db.prepare('SELECT COUNT(*) n FROM usuarios').get().n, chave: config.masterKey ? null : config.keyFile, dados: config.dataDir }));
+app.post('/api/setup', h((req, res) => {
+  if (req.get('X-Central') !== '1') return res.status(403).json({ erro: 'Requisição bloqueada.' });
+  if (db.prepare('SELECT COUNT(*) n FROM usuarios').get().n) return res.status(409).json({ erro: 'O sistema já foi configurado.' });
+  const { nome, email, senha } = req.body || {};
+  if (!nome || !email) return res.status(400).json({ erro: 'Informe nome e e-mail.' });
+  auth.criarUsuario({ nome, email, senha, papel: 'admin' });
+  repo.auditar(null, 'setup_admin', email, null, ip(req));
+  const r = auth.login(email, senha, ip(req));
+  res.set('Set-Cookie', auth.cookieSessao(r.token, config.sessionHoras * 3600)).json({ usuario: r.usuario });
+}));
 app.get('/api/me', auth.exigir(), (req, res) => res.json({ usuario: req.usuario, permissoes: auth.PERMISSOES[req.usuario.papel] }));
 
 // ---------------- Painel ----------------
