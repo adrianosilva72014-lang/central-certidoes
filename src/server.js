@@ -15,6 +15,7 @@ const registro = require('./portals');
 const { STATUS, FINAIS } = require('./status');
 const { analisarPdf } = require('./classificador');
 const C = require('./crypto');
+const agente = require('./agente');
 
 const app = express();
 app.disable('x-powered-by');
@@ -279,8 +280,27 @@ app.put('/api/usuarios/:id', auth.exigir('usuarios'), h((req, res) => {
 // ---------------- Configurações ----------------
 app.get('/api/configuracoes', auth.exigir('usuarios'), (req, res) => {
   const s = repo.solicitanteTJMG();
-  res.json({ tjmg_nome: s.nome, tjmg_cpf: s.cpf ? C.mascararCpf(s.cpf) : '', tjmg_email: s.email });
+  const ia = agente.configIA();
+  res.json({ tjmg_nome: s.nome, tjmg_cpf: s.cpf ? C.mascararCpf(s.cpf) : '', tjmg_email: s.email,
+    ia_provedor: ia.provedor, ia_modelo: ia.modelo, ia_chave: ia.chave ? '••••' + ia.chave.slice(-4) : '',
+    provedores: Object.fromEntries(Object.entries(agente.PROVEDORES).map(([k, v]) => [k, { nome: v.nome, modelo: v.modelo, chave: v.chave }])) });
 });
+app.put('/api/configuracoes/ia', auth.exigir('usuarios'), h((req, res) => {
+  const b = req.body || {};
+  if (b.ia_provedor && !agente.PROVEDORES[b.ia_provedor]) return res.status(400).json({ erro: 'Provedor inválido.' });
+  if (b.ia_provedor) repo.gravarConfig('ia_provedor', b.ia_provedor);
+  if (b.ia_modelo !== undefined) repo.gravarConfig('ia_modelo', String(b.ia_modelo).trim());
+  if (b.ia_chave) repo.gravarConfig('ia_chave', String(b.ia_chave).trim());
+  if (b.remover_chave) repo.gravarConfig('ia_chave', '');
+  repo.auditar(req.usuario.id, 'editar_ia', b.ia_provedor || null, null, ip(req));
+  res.json({ ok: true });
+}));
+app.post('/api/agente', auth.exigir('ver'), h(async (req, res) => {
+  const msgs = Array.isArray(req.body && req.body.mensagens) ? req.body.mensagens : [];
+  if (!msgs.length) return res.status(400).json({ erro: 'Mensagem vazia.' });
+  const r = await agente.conversar(msgs, { usuario: req.usuario, permissoes: auth.PERMISSOES[req.usuario.papel], ip: ip(req) });
+  res.json(r);
+}));
 app.put('/api/configuracoes', auth.exigir('usuarios'), h((req, res) => {
   const b = req.body || {};
   if (b.tjmg_cpf && !C.cpfValido(b.tjmg_cpf)) return res.status(400).json({ erro: 'CPF do solicitante inválido.' });

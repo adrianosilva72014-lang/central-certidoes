@@ -57,6 +57,7 @@ async function iniciar() {
   if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
   ir(location.hash.slice(1) || 'painel');
   atualizarBadge();
+  $('#ia-botao').classList.remove('hidden');
 }
 window.addEventListener('hashchange', () => ir(location.hash.slice(1) || 'painel', true));
 $$('#menu a').forEach((a) => (a.onclick = () => { location.hash = a.dataset.view; $('.side').classList.remove('aberta'); }));
@@ -368,9 +369,22 @@ async function telaPortais() {
     <div class="form-grid"><label>Nome<input name="tjmg_nome" value="${esc(cfg.tjmg_nome)}" required></label>
     <label>CPF<input name="tjmg_cpf" placeholder="${cfg.tjmg_cpf ? esc(cfg.tjmg_cpf) + ' (salvo)' : ''}" ${cfg.tjmg_cpf ? '' : 'required'}></label>
     <label>E-mail<input name="tjmg_email" type="email" value="${esc(cfg.tjmg_email)}" required></label></div>
-    <p class="erro" id="cfg-erro"></p><button class="btn primary">Salvar</button></form>` : '') + `<div class="portais-grid">${S.portais.map((p) => `<div class="cert"><div class="topo"><b>${esc(p.nome)}</b><span class="st">${p.emissao === 'imediata' ? 'Emissão imediata' : 'Emissão posterior'}</span></div>
+    <p class="erro" id="cfg-erro"></p><button class="btn primary">Salvar</button></form>
+    <form class="card" id="f-ia"><h2>Assistente de IA</h2>
+    <p class="mut" style="margin-top:-6px">Sem chave, o assistente responde as perguntas mais comuns. Com uma chave (o Google Gemini e o Groq têm plano grátis) ele conversa livremente e executa ações. Nomes das pessoas são enviados ao provedor; CPF completo, RG, filiação e e-mail nunca são enviados.</p>
+    <div class="form-grid"><label>Provedor<select name="ia_provedor">${Object.entries(cfg.provedores).map(([k, v]) => `<option value="${k}" ${cfg.ia_provedor === k ? 'selected' : ''}>${esc(v.nome)}</option>`).join('')}</select></label>
+    <label>Modelo<input name="ia_modelo" value="${esc(cfg.ia_modelo)}"></label>
+    <label>Chave da API<input name="ia_chave" type="password" placeholder="${cfg.ia_chave ? esc(cfg.ia_chave) + ' (salva)' : 'cole aqui a chave'}" autocomplete="off"></label></div>
+    <p class="mut" style="font-size:12px">Pegar chave grátis: <a id="ia-link" target="_blank" rel="noopener noreferrer" href="${esc(cfg.provedores[cfg.ia_provedor].chave)}">${esc(cfg.provedores[cfg.ia_provedor].chave)}</a></p>
+    <p class="erro" id="ia-erro"></p><div class="linha"><button class="btn primary">Salvar IA</button>${cfg.ia_chave ? '<button type="button" class="btn danger" id="ia-remover">Remover chave</button>' : ''}</div></form>` : '') + `<div class="portais-grid">${S.portais.map((p) => `<div class="cert"><div class="topo"><b>${esc(p.nome)}</b><span class="st">${p.emissao === 'imediata' ? 'Emissão imediata' : 'Emissão posterior'}</span></div>
     <small>${esc(p.orgao)}</small><a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="mono" style="font-size:11.5px;word-break:break-all">${esc(p.url)}</a>
     <div class="meta"><span>Certidões: ${p.tipos.map((t) => esc(t.nome)).join(', ')}</span><span>Exige: ${p.obrigatorios.map((c) => NOMES_CAMPOS[c] || c).join(', ')}</span>${p.opcionais.length ? `<span>Opcional: ${p.opcionais.map((c) => NOMES_CAMPOS[c] || c).join(', ')}</span>` : ''}</div></div>`).join('')}</div>`;
+  if ($('#f-ia')) {
+    const f = $('#f-ia');
+    f.ia_provedor.onchange = () => { const p = cfg.provedores[f.ia_provedor.value]; f.ia_modelo.value = p.modelo; $('#ia-link').href = p.chave; $('#ia-link').textContent = p.chave; };
+    f.onsubmit = async (e) => { e.preventDefault(); try { await api('/api/configuracoes/ia', { method: 'PUT', body: Object.fromEntries(new FormData(f)) }); toast('Assistente configurado.', 'ok'); telaPortais(); } catch (er) { $('#ia-erro').textContent = er.message; } };
+    if ($('#ia-remover')) $('#ia-remover').onclick = async () => { await api('/api/configuracoes/ia', { method: 'PUT', body: { remover_chave: true } }); telaPortais(); };
+  }
   if ($('#f-cfg')) $('#f-cfg').onsubmit = async (e) => {
     e.preventDefault(); $('#cfg-erro').textContent = '';
     const dados = Object.fromEntries(new FormData(e.target)); if (!dados.tjmg_cpf) delete dados.tjmg_cpf;
@@ -399,6 +413,38 @@ async function usuarios() {
   $$('[data-u]').forEach((b) => (b.onclick = async () => { await api(`/api/usuarios/${b.dataset.u}`, { method: 'PUT', body: { ativo: b.dataset.ativo === '1' } }); usuarios(); }));
   $('#f-user').onsubmit = async (e) => { e.preventDefault(); try { await api('/api/usuarios', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) }); toast('Usuário criado.', 'ok'); usuarios(); } catch (er) { $('#fu-erro').textContent = er.message; } };
 }
+
+// ---------------- Assistente ----------------
+const IA = { msgs: [], ocupado: false };
+function mdLeve(t) {
+  // escapa tudo e só então aplica negrito, quebras, listas e links INTERNOS (#...)
+  return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/\[([^\]]+)\]\((#[a-z0-9/_-]+)\)/gi, '<a href="$2">$1</a>')
+    .replace(/^- (.*)$/gm, '• $1').replace(/\n/g, '<br>');
+}
+function iaRender() {
+  const box = $('#ia-msgs');
+  if (!IA.msgs.length) box.innerHTML = `<div class="ia-msg ia">Olá, ${esc(S.usuario.nome.split(' ')[0])}! Sou o assistente da Central. Posso consultar certidões, explicar erros e até disparar buscas. Ex.: <b>"buscar todas da Maria"</b>.</div>`;
+  else box.innerHTML = IA.msgs.map((m) => `<div class="ia-msg ${m.role === 'user' ? 'eu' : 'ia'}">${m.role === 'user' ? esc(m.content) : mdLeve(m.content)}</div>`).join('') + (IA.ocupado ? '<div class="ia-msg ia pensando">pensando…</div>' : '');
+  box.scrollTop = box.scrollHeight;
+  $('#ia-sugestoes').classList.toggle('hidden', IA.msgs.length > 0);
+}
+async function iaEnviar(texto) {
+  texto = String(texto || '').trim(); if (!texto || IA.ocupado) return;
+  IA.msgs.push({ role: 'user', content: texto }); IA.ocupado = true; iaRender();
+  try {
+    const r = await api('/api/agente', { method: 'POST', body: { mensagens: IA.msgs } });
+    IA.msgs.push({ role: 'assistant', content: r.resposta });
+    $('#ia-modo').textContent = r.modo === 'ia' ? 'IA conectada' : 'Modo básico (sem IA)';
+    if (r.acoes && r.acoes.length) { if (S.view === 'painel') painel(true); else if (S.view === 'pessoa') pessoa(S.pessoaId, true); }
+  } catch (e) { IA.msgs.push({ role: 'assistant', content: `⚠️ ${e.message}` }); }
+  IA.ocupado = false; iaRender();
+}
+$('#ia-botao').onclick = () => { $('#ia-painel').classList.toggle('hidden'); iaRender(); $('#ia-input').focus(); };
+$('#ia-fechar').onclick = () => $('#ia-painel').classList.add('hidden');
+$('#ia-form').onsubmit = (e) => { e.preventDefault(); const v = $('#ia-input').value; $('#ia-input').value = ''; iaEnviar(v); };
+$$('#ia-sugestoes button').forEach((b) => (b.onclick = () => iaEnviar(b.textContent)));
+$('#ia-msgs').addEventListener('click', (e) => { if (e.target.closest('a[href^="#"]') && window.innerWidth < 860) $('#ia-painel').classList.add('hidden'); });
 
 // ---------------- Modal ----------------
 function abrirModal(html) { $('#modal-corpo').innerHTML = html; $('#modal').classList.remove('hidden'); }

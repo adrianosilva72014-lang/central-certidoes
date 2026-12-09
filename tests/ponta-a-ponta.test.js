@@ -196,3 +196,32 @@ test('portal em manutenção: reconhece e agenda nova tentativa (sem erro defini
   assert.strictEqual(t.status, 'nova_tentativa', t.erro);
   assert.match(t.erro, /manuten/i);
 });
+
+test('assistente sem IA: responde resumo, situação e dispara busca por nome', async () => {
+  const r1 = (await api('/api/agente', { method: 'POST', body: { mensagens: [{ role: 'user', content: 'resumo de hoje' }] } })).body;
+  assert.strictEqual(r1.modo, 'local'); assert.match(r1.resposta, /pessoas/);
+  const r2 = (await api('/api/agente', { method: 'POST', body: { mensagens: [{ role: 'user', content: 'certidões da Maria' }] } })).body;
+  assert.match(r2.resposta, /MARIA TESTE DA SILVA/); assert.match(r2.resposta, /#pessoa\//);
+  const r3 = (await api('/api/agente', { method: 'POST', body: { mensagens: [{ role: 'user', content: 'tem captcha esperando?' }] } })).body;
+  assert.ok(r3.resposta.length > 5);
+});
+
+test('assistente com IA (provedor simulado): usa ferramentas e não vaza CPF completo', async () => {
+  const visto = [];
+  const ia = express(); ia.use(express.json({ limit: '2mb' }));
+  ia.post('/v1/chat/completions', (q, r) => {
+    visto.push(JSON.stringify(q.body.messages));
+    const temTool = q.body.messages.some((m) => m.role === 'tool');
+    if (!temTool) return r.json({ choices: [{ message: { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'certidoes_da_pessoa', arguments: JSON.stringify({ nome: 'Maria' }) } }] } }] });
+    const dados = JSON.parse(q.body.messages.find((m) => m.role === 'tool').content);
+    r.json({ choices: [{ message: { role: 'assistant', content: `${dados.nome} tem ${dados.certidoes.length} certidões. [Ver](${dados.link})` } }] });
+  });
+  const s = ia.listen(3993);
+  process.env.IA_URL_TESTE = 'http://127.0.0.1:3993/v1/chat/completions';
+  try {
+    const r = (await api('/api/agente', { method: 'POST', body: { mensagens: [{ role: 'user', content: 'Como estão as certidões da Maria?' }] } })).body;
+    assert.strictEqual(r.modo, 'ia');
+    assert.match(r.resposta, /MARIA TESTE DA SILVA tem \d+ certidões/);
+    assert.ok(!visto.join('').includes('52998224725') && !visto.join('').includes('529.982.247-25'), 'CPF completo não pode ir para a IA');
+  } finally { delete process.env.IA_URL_TESTE; s.close(); }
+});

@@ -53,6 +53,15 @@
   </main>
 </div>
 
+<button id="ia-botao" class="ia-botao hidden" title="Assistente">✦</button>
+<div id="ia-painel" class="ia-painel hidden">
+  <div class="ia-topo"><div><b>Assistente</b><small id="ia-modo">Central de Certidões</small></div><button id="ia-fechar" class="fechar" style="position:static">×</button></div>
+  <div id="ia-msgs" class="ia-msgs"></div>
+  <div class="ia-sugestoes" id="ia-sugestoes">
+    <button>Resumo de hoje</button><button>O que está com erro?</button><button>Tem captcha esperando?</button><button>O que vence esse mês?</button>
+  </div>
+  <form id="ia-form" class="ia-form"><input id="ia-input" placeholder="Pergunte ou peça uma ação…" autocomplete="off"><button class="btn primary">➤</button></form>
+</div>
 <div id="modal" class="modal hidden"><div class="modal-box"><button class="fechar" data-fechar>×</button><div id="modal-corpo"></div></div></div>
 <div id="toasts" class="toasts"></div>
 <script src="app.js"></script>
