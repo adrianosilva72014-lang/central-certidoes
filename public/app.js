@@ -362,9 +362,21 @@ async function documentos() {
 // ---------------- Portais ----------------
 async function telaPortais() {
   $('#titulo').textContent = 'Portais integrados';
-  $('#view').innerHTML = `<div class="portais-grid">${S.portais.map((p) => `<div class="cert"><div class="topo"><b>${esc(p.nome)}</b><span class="st">${p.emissao === 'imediata' ? 'Emissão imediata' : 'Emissão posterior'}</span></div>
+  const cfg = pode('usuarios') ? await api('/api/configuracoes') : null;
+  $('#view').innerHTML = (cfg ? `<form class="card" id="f-cfg"><h2>Solicitante do TJMG</h2>
+    <p class="mut" style="margin-top:-6px">O TJMG exige uma pessoa da escola como solicitante. O código de verificação e as certidões chegam neste e-mail.</p>
+    <div class="form-grid"><label>Nome<input name="tjmg_nome" value="${esc(cfg.tjmg_nome)}" required></label>
+    <label>CPF<input name="tjmg_cpf" placeholder="${cfg.tjmg_cpf ? esc(cfg.tjmg_cpf) + ' (salvo)' : ''}" ${cfg.tjmg_cpf ? '' : 'required'}></label>
+    <label>E-mail<input name="tjmg_email" type="email" value="${esc(cfg.tjmg_email)}" required></label></div>
+    <p class="erro" id="cfg-erro"></p><button class="btn primary">Salvar</button></form>` : '') + `<div class="portais-grid">${S.portais.map((p) => `<div class="cert"><div class="topo"><b>${esc(p.nome)}</b><span class="st">${p.emissao === 'imediata' ? 'Emissão imediata' : 'Emissão posterior'}</span></div>
     <small>${esc(p.orgao)}</small><a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="mono" style="font-size:11.5px;word-break:break-all">${esc(p.url)}</a>
     <div class="meta"><span>Certidões: ${p.tipos.map((t) => esc(t.nome)).join(', ')}</span><span>Exige: ${p.obrigatorios.map((c) => NOMES_CAMPOS[c] || c).join(', ')}</span>${p.opcionais.length ? `<span>Opcional: ${p.opcionais.map((c) => NOMES_CAMPOS[c] || c).join(', ')}</span>` : ''}</div></div>`).join('')}</div>`;
+  if ($('#f-cfg')) $('#f-cfg').onsubmit = async (e) => {
+    e.preventDefault(); $('#cfg-erro').textContent = '';
+    const dados = Object.fromEntries(new FormData(e.target)); if (!dados.tjmg_cpf) delete dados.tjmg_cpf;
+    try { const r = await api('/api/configuracoes', { method: 'PUT', body: dados }); toast(`Salvo. ${r.reenfileiradas} pendência(s) retomada(s).`, 'ok'); telaPortais(); }
+    catch (er) { $('#cfg-erro').textContent = er.message; }
+  };
 }
 
 // ---------------- Auditoria / Usuários ----------------

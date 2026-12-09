@@ -31,6 +31,9 @@ const fmt = {
   cpf: (c) => String(c || '').replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4'),
 };
 
+const semAcento = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC');
+// compara a opção com e sem acentos (portais variam na codificação)
+const casa = (rx, texto) => { const t = String(texto || '').replace(/\s+/g, ' ').trim(); return rx.test(t.normalize('NFC')) || rx.test(semAcento(t)); };
 function regexEscape(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 class BasePortal {
@@ -110,12 +113,20 @@ class BasePortal {
 
   async selecionarOpcao(select, regex) {
     const opcoes = await select.locator('option').allTextContents();
-    const alvo = opcoes.find((o) => regex.test(o.trim()));
+    const alvo = opcoes.find((o) => casa(regex, o));
     if (!alvo) throw new ErroPortal(`Opção não encontrada (${regex}). Disponíveis: ${opcoes.slice(0, 12).join(' | ')}`, { retentavel: false });
     await select.selectOption({ label: alvo.trim() });
   }
 
   async escolher(page, rotulos, regexOpcao) {
+    const fim = Date.now() + 15000;
+    for (;;) {
+      try { return await this.escolherUmaVez(page, rotulos, regexOpcao); }
+      catch (e) { if (Date.now() > fim) throw e; await page.waitForTimeout(1000); }
+    }
+  }
+
+  async escolherUmaVez(page, rotulos, regexOpcao) {
     // select nativo
     for (const r of rotulos) {
       const s = page.getByLabel(r).first();
@@ -125,7 +136,7 @@ class BasePortal {
     for (const s of await page.locator('select').all()) {
       if (!(await s.isVisible().catch(() => false))) continue;
       const ops = await s.locator('option').allTextContents();
-      if (ops.some((o) => regexOpcao.test(o.trim()))) return this.selecionarOpcao(s, regexOpcao);
+      if (ops.some((o) => casa(regexOpcao, o))) return this.selecionarOpcao(s, regexOpcao);
     }
     // radio / checkbox / botão / combobox de frameworks (Angular Material, PrimeNG etc.)
     for (const cand of [page.getByRole('radio', { name: regexOpcao }), page.getByLabel(regexOpcao)]) {
@@ -223,6 +234,10 @@ class BasePortal {
     const { pessoa, tipo } = ctx;
     const page = ctx.page;
     ctx.etapa('preenchendo', 'Preenchendo formulário');
+    if (this.esperarPor) {
+      await page.locator(this.esperarPor).first().waitFor({ state: 'visible', timeout: 30000 })
+        .catch(() => { throw new PortalIndisponivel('O formulário do portal não apareceu a tempo (portal lento).'); });
+    }
     for (const s of this.selecoes) {
       const rx = typeof s.opcao === 'function' ? s.opcao(tipo, pessoa) : s.opcao;
       if (rx) await this.escolher(page, s.rotulos, rx);
@@ -274,12 +289,21 @@ class BasePortal {
     }
     const texto = await this.lerTexto(ctx.page);
     const protocolo = ((texto.match(this.sinais.protocolo) || [])[1] || '').replace(/[.\-/]+$/, '') || null;
+    if (!pdf) pdf = await this.pdfDaPagina(ctx.page, texto);
     if (pdf) return { pdf, protocolo };
     if (this.sinais.foraDoAr.test(texto)) throw new PortalIndisponivel('Portal informou indisponibilidade/manutenção.');
     if (this.sinais.dadosInvalidos.test(texto)) throw new ErroPortal(`Portal recusou os dados: "${(texto.match(this.sinais.dadosInvalidos) || [''])[0]}". Revise o cadastro.`, { retentavel: false });
     if (this.sinais.indisponivel.test(texto)) return { status: 'indisponivel', mensagem: 'Emissão online não disponível para este caso — o órgão orienta atendimento presencial/solicitação formal.', protocolo };
     if (protocolo || this.sinais.posterior.test(texto)) return { status: 'aguardando_orgao', protocolo, mensagem: 'Solicitação registrada; o órgão emitirá posteriormente.' };
     return null; // não reconhecido
+  }
+
+  /** Se a certidão oficial aparece na tela (HTML) e não há arquivo, salva a própria página em PDF. */
+  async pdfDaPagina(page, texto) {
+    const t = texto || await this.lerTexto(page);
+    const pareceCertidao = /certid[aã]o|atestado/i.test(t) && /(nada consta|n[aã]o consta|negativ|positiv|constam|quite)/i.test(t) && /\d{3}\.?\d{3}\.?\d{3}-?\d{2}|c[oó]digo de (valida|autentic|verifica)/i.test(t);
+    if (!pareceCertidao) return null;
+    try { return { buf: await page.pdf({ format: 'A4', printBackground: true }), nome: 'certidao-tela.pdf' }; } catch { return null; }
   }
 
   /** Ponto de entrada chamado pelo orquestrador. */
@@ -294,7 +318,7 @@ class BasePortal {
     // Resultado não reconhecido: humano conclui na tela; qualquer PDF baixado é capturado.
     const capt = ctx.capturarPdf(ctx.timeoutHumanoMs);
     await ctx.intervencao({ tipo: 'navegador', instrucao: 'O robô não reconheceu a resposta do portal. Confira a tela, conclua a emissão (ex.: clique em imprimir/baixar) e clique em "Concluí".' });
-    const pdf = await Promise.race([capt, new Promise((r2) => setTimeout(() => r2(null), 5000))]);
+    const pdf = await Promise.race([capt, new Promise((r2) => setTimeout(() => r2(null), 5000))]) || await this.pdfDaPagina(ctx.page);
     if (pdf) return { pdf };
     const texto = await this.lerTexto(ctx.page);
     const protocolo = ((texto.match(this.sinais.protocolo) || [])[1] || '').replace(/[.\-/]+$/, '');

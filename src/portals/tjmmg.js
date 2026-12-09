@@ -19,5 +19,6 @@ module.exports = new BasePortal({
     nascimento: { seletor: 'input[placeholder="dd/mm/yyyy"]' },
     mae: { seletor: 'input[placeholder="Nome completo da mãe"]' },
   },
+  esperarPor: 'input[placeholder="Nome completo"]',
   botaoEnviar: /^emitir$/i,
 });

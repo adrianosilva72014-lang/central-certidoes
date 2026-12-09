@@ -173,6 +173,14 @@ async function processar(id) {
       const w = esperandoPdf; esperandoPdf = []; w.forEach((r) => r({ buf, nome }));
     };
     const ligarPagina = (pg) => {
+      pg.on('load', async () => {
+        const u = pg.url();
+        if (!u.startsWith('blob:') && !/\.pdf(\?|$)/i.test(u)) return;
+        try {
+          const b64 = await pg.evaluate(async (url) => { const r = await fetch(url); const a = new Uint8Array(await r.arrayBuffer()); let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); }, u);
+          receberPdf(Buffer.from(b64, 'base64'), 'certidao.pdf');
+        } catch { /* ignora */ }
+      });
       pg.on('download', async (d) => { try { const p = await d.path(); receberPdf(fs.readFileSync(p), d.suggestedFilename()); } catch { /* ignora */ } });
       pg.on('response', async (r) => {
         const ct = (r.headers()['content-type'] || '').toLowerCase();

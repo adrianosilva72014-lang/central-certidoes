@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS auditoria (
   id INTEGER PRIMARY KEY, usuario_id INTEGER, acao TEXT NOT NULL, alvo TEXT, detalhes TEXT, ip TEXT,
   criado_em TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT);
 CREATE TABLE IF NOT EXISTS tentativas_login (ip TEXT, criado_em TEXT NOT NULL DEFAULT (datetime('now')));
 `);
 

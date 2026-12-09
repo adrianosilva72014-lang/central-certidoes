@@ -40,6 +40,7 @@ module.exports = new PortalTSE({
     mae: { seletor: 'input[placeholder="Nome da mãe"]' },
     pai: { seletor: 'input[placeholder="Nome do pai"]' },
   },
+  esperarPor: 'input[placeholder="Nome do eleitor"]',   // a janela de autenticação abre alguns segundos depois
   botaoEnviar: /^entrar$/i,
   validadeDias: 30,
 });

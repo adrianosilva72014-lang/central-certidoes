@@ -276,6 +276,23 @@ app.put('/api/usuarios/:id', auth.exigir('usuarios'), h((req, res) => {
   res.json({ ok: true });
 }));
 
+// ---------------- Configurações ----------------
+app.get('/api/configuracoes', auth.exigir('usuarios'), (req, res) => {
+  const s = repo.solicitanteTJMG();
+  res.json({ tjmg_nome: s.nome, tjmg_cpf: s.cpf ? C.mascararCpf(s.cpf) : '', tjmg_email: s.email });
+});
+app.put('/api/configuracoes', auth.exigir('usuarios'), h((req, res) => {
+  const b = req.body || {};
+  if (b.tjmg_cpf && !C.cpfValido(b.tjmg_cpf)) return res.status(400).json({ erro: 'CPF do solicitante inválido.' });
+  if (b.tjmg_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.tjmg_email)) return res.status(400).json({ erro: 'E-mail inválido.' });
+  if (b.tjmg_nome !== undefined) repo.gravarConfig('tjmg_nome', String(b.tjmg_nome).trim().toUpperCase());
+  if (b.tjmg_cpf) repo.gravarConfig('tjmg_cpf', C.onlyDigits(b.tjmg_cpf));
+  if (b.tjmg_email !== undefined) repo.gravarConfig('tjmg_email', String(b.tjmg_email).trim());
+  repo.auditar(req.usuario.id, 'editar_configuracoes', 'tjmg_solicitante', null, ip(req));
+  const n = orq.tentarPendencias();
+  res.json({ ok: true, reenfileiradas: n });
+}));
+
 // ---------------- Retenção (LGPD) ----------------
 function aplicarRetencao() {
   if (process.env.RETENCAO_AUTOMATICA !== 'true') return 0;

@@ -136,4 +136,15 @@ function lerDocumento(id) {
   return { ...d, buffer: C.decryptBuffer(fs.readFileSync(path.join(config.docsDir, d.arquivo))) };
 }
 
-module.exports = { now, auditar, CAMPOS, validarPessoa, salvarPessoa, lerPessoa, listarPessoas, excluirPessoa, tarefa, atualizarTarefa, tarefasDaPessoa, salvarDocumento, lerDocumento };
+// ---------- Configurações (valores criptografados) ----------
+function lerConfig(chave) { const r = db.prepare('SELECT valor FROM configuracoes WHERE chave=?').get(chave); return r ? C.dec(r.valor) : ''; }
+function gravarConfig(chave, valor) {
+  if (valor === null || valor === undefined || valor === '') db.prepare('DELETE FROM configuracoes WHERE chave=?').run(chave);
+  else db.prepare('INSERT INTO configuracoes (chave, valor) VALUES (?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor').run(chave, C.enc(valor));
+}
+function solicitanteTJMG() {
+  const env = config.tjmgSolicitante;
+  return { nome: lerConfig('tjmg_nome') || env.nome, cpf: lerConfig('tjmg_cpf') || env.cpf, email: lerConfig('tjmg_email') || env.email };
+}
+
+module.exports = { lerConfig, gravarConfig, solicitanteTJMG, now, auditar, CAMPOS, validarPessoa, salvarPessoa, lerPessoa, listarPessoas, excluirPessoa, tarefa, atualizarTarefa, tarefasDaPessoa, salvarDocumento, lerDocumento };

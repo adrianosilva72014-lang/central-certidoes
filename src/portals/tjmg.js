@@ -8,7 +8,7 @@
 // A certidão é enviada depois ao e-mail do solicitante => status "Aguardando análise do órgão";
 // quando chegar, o funcionário anexa o PDF no painel.
 const { BasePortal, ErroPortal, DadosInsuficientes } = require('./base');
-const config = require('../config');
+const repo = require('../repo');
 
 const F = (id) => `[id="formCriacaoSolicitacaoCertidao:${id}"]`;
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
@@ -16,15 +16,15 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toU
 class PortalTJMG extends BasePortal {
   faltantes(p) {
     const f = ['nome', 'comarca'].filter((c) => !p[c]);
-    const s = config.tjmgSolicitante;
-    if (!s.nome || !s.cpf || !s.email) f.push('solicitante TJMG no .env');
+    const s = repo.solicitanteTJMG();
+    if (!s.nome || !s.cpf || !s.email) f.push('solicitante do TJMG (Portais → Solicitante TJMG)');
     return f;
   }
 
   async executar(ctx) {
     const { pessoa, tipo } = ctx;
-    const sol = config.tjmgSolicitante;
-    if (!sol.nome || !sol.cpf || !sol.email) throw new DadosInsuficientes('Configure TJMG_SOLICITANTE_NOME, _CPF e _EMAIL no .env.');
+    const sol = repo.solicitanteTJMG();
+    if (!sol.nome || !sol.cpf || !sol.email) throw new DadosInsuficientes('Configure o solicitante do TJMG em Portais.');
     await this.abrir(ctx);
     const page = ctx.page;
     ctx.etapa('preenchendo', 'Preenchendo formulário do RUPE');
