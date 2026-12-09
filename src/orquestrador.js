@@ -127,7 +127,7 @@ function tentarPendencias() {
 async function obterNavegador() {
   if (navegador && navegador.isConnected()) return navegador;
   const { chromium } = require('playwright');
-  const opts = { headless: config.headless, args: ['--disable-blink-features=AutomationControlled'] };
+  const opts = { headless: config.headless, args: ['--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage'] };
   if (config.chromePath) opts.executablePath = config.chromePath;
   else { try { navegador = await chromium.launch(opts); return navegador; } catch { opts.channel = 'chrome'; } }
   navegador = await chromium.launch(opts);

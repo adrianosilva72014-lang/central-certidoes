@@ -284,6 +284,11 @@ function iniciar() {
   orq.iniciar();
   setInterval(aplicarRetencao, 24 * 3600e3).unref();
   aplicarRetencao();
+  // Hospedagens sem terminal (ex.: Render grátis): cria o 1º administrador a partir das variáveis de ambiente
+  if (!db.prepare('SELECT COUNT(*) n FROM usuarios').get().n && process.env.ADMIN_EMAIL && process.env.ADMIN_SENHA) {
+    try { auth.criarUsuario({ nome: process.env.ADMIN_NOME || 'Administrador', email: process.env.ADMIN_EMAIL, senha: process.env.ADMIN_SENHA, papel: 'admin' }); console.log(`Administrador ${process.env.ADMIN_EMAIL} criado.`); }
+    catch (e) { console.error('Falha ao criar administrador:', e.message); }
+  }
   if (!db.prepare('SELECT COUNT(*) n FROM usuarios').get().n) console.log('\n⚠  Nenhum usuário. Crie o administrador:  npm run criar-admin\n');
   return app.listen(config.port, () => console.log(`Central de Certidões rodando em http://localhost:${config.port}`));
 }
