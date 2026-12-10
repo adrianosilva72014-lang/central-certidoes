@@ -24,6 +24,10 @@ const gerarPdf = require('./fixtures/pdf');
 const fake = express();
 fake.use(express.urlencoded({ extended: false }));
 fake.get('/atestado/imc', (q, r) => r.type('image/svg+xml').send('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="50"><text x="20" y="35" font-size="28">X7K9</text></svg>'));
+fake.get('/pcmg/form', (q, r) => r.send(formPcmg('')));
+fake.post('/pcmg/emitir', (q, r) => (q.body.captcha !== 'X7K9' ? r.send(formPcmg('<p>Código incorreto</p>')) : r.send(formPcmg('<table><tr><td>ATESTADO GERADO COM SUCESSO!</td><td><a href="/pcmg/arquivo.pdf">Download</a></td></tr></table>'))));
+fake.get('/pcmg/arquivo.pdf', (q, r) => r.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="atestado.pdf"' }).send(gerarPdf(['ATESTADO DE ANTECEDENTES', 'Nome: MARIA TESTE DA SILVA', 'NADA CONSTA', 'Emitido em 07/12/2026'])));
+function formPcmg(extra) { return `<form method="post" action="/pcmg/emitir"><label for="n">Nome completo</label><input id="n" name="nome"><label for="c">CPF</label><input id="c" name="cpf"><img src="/atestado/imc"><input id="sg" name="captcha" placeholder="Digite o Texto apresentado"><button>Obter Atestado</button></form>${extra}`; }
 fake.get('/form/manutencao', (q, r) => r.send('<h1>Sistema em Manutenção</h1><p>Temporariamente indisponível.</p><button>Tentar novamente</button>'));
 fake.get('/captcha.svg', (q, r) => r.type('image/svg+xml').send('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="50"><rect width="160" height="50" fill="#eee"/><text x="20" y="35" font-size="28" font-family="monospace">X7K9</text></svg>'));
 fake.get('/form/:modo', (q, r) => {
@@ -76,6 +80,8 @@ test.before(async () => {
   fakeSrv = fake.listen(3992);
   const { BasePortal } = require('../src/portals/base');
   const registro = require('../src/portals');
+  registro.registrar(new BasePortal({ id: 't_pcmg', nome: 'Portal Teste PCMG', orgao: 'Teste', teste: true, url: 'http://127.0.0.1:3992/pcmg/form', tipos: [{ id: 'a', nome: 'Atestado' }],
+    camposObrigatorios: ['nome', 'cpf'], captcha: { imagem: 'img[src*="atestado/imc"]', entrada: 'input#sg' }, botaoEnviar: /obter atestado/i }));
   for (const modo of ['imediata', 'posterior', 'presencial', 'widget', 'manutencao', 'outro']) {
     registro.registrar(new BasePortal({
       id: `t_${modo}`, nome: `Portal Teste ${modo}`, orgao: 'Teste', teste: true, url: `http://127.0.0.1:3992/form/${modo}`,
@@ -265,4 +271,14 @@ test('avisos no celular: verificações pendentes viram UMA mensagem com link', 
     const iv = (await api('/api/intervencoes')).body.find((x) => x.portal === 't_presencial');
     if (iv) await api(`/api/intervencoes/${iv.id}/acao`, { method: 'POST', body: { acao: 'resposta', texto: 'X7K9' } });
   } finally { delete process.env.NOTIF_URL_TESTE; s.close(); }
+});
+
+test('resultado na tela com formulário/CAPTCHA novo (caso PCMG): baixa o PDF sem pedir CAPTCHA de novo', async () => {
+  await api(`/api/pessoas/${pid}/buscar-todas`, { method: 'POST', body: { portais: ['t_pcmg'] } });
+  const iv = await esperar(async () => (await api('/api/intervencoes')).body.find((x) => x.portal === 't_pcmg' && x.ao_vivo));
+  await api(`/api/intervencoes/${iv.id}/acao`, { method: 'POST', body: { acao: 'resposta', texto: 'X7K9' } });
+  const t = await esperar(async () => (await tarefas(pid)).find((x) => x.portal === 't_pcmg' && !['em_processamento', 'aguardando_solicitacao'].includes(x.status)));
+  assert.strictEqual(t.status, 'negativa', `${t.status} ${t.erro || t.mensagem}`);
+  const db = require('../src/db');
+  assert.strictEqual(db.prepare("SELECT COUNT(*) n FROM intervencoes WHERE tarefa_id=?").get(t.id).n, 1, 'só um CAPTCHA');
 });

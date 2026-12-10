@@ -208,9 +208,12 @@ async function processar(id) {
     };
     context.on('page', ligarPagina);
     // PDF aberto direto na aba (visualizador do Chrome), inclusive resposta de POST: lê a resposta oficial
+    // Só navegações de página (documentos) — nunca XHR/fetch, e nunca serviços de verificação:
+    // interceptar essas requisições quebra reCAPTCHA/hCaptcha e o captcha do TSE.
+    const VERIFICACAO = /recaptcha|hcaptcha|turnstile|challenges\.cloudflare|google\.com|gstatic\.com|captcha/i;
     await context.route('**/*', async (route) => {
       const req = route.request();
-      if (!['document', 'xhr', 'fetch'].includes(req.resourceType())) return route.continue();
+      if (req.resourceType() !== 'document' || VERIFICACAO.test(req.url())) return route.continue();
       let resp;
       try { resp = await route.fetch(); } catch { return route.continue().catch(() => {}); }
       const ct = (resp.headers()['content-type'] || '').toLowerCase();

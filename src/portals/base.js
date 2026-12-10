@@ -56,6 +56,7 @@ class BasePortal {
       posterior: /(ser[aá] enviad[ao]|encaminhad[ao]).{0,60}(e-?mail)|em an[aá]lise|aguard(e|ar) (a )?an[aá]lise|solicita[cç][aã]o (registrada|recebida|efetuada)/i,
       indisponivel: /compare[cç]a|n[aã]o (foi|[eé]) poss[ií]vel (a )?emi(tir|ss[aã]o).{0,80}(internet|online|eletr[oô]nic)|dirija-se|atendimento presencial/i,
       dadosInvalidos: /(cpf|data|nome).{0,30}(inv[aá]lid|incorret|n[aã]o confere|diverg)/i,
+      sucesso: /(gerad|emitid)[oa]s? com sucesso|certid[aã]o (foi )?(gerada|emitida)|atestado gerado/i,
       foraDoAr: /servi[cç]o (temporariamente )?indispon[ií]vel|manuten[cç][aã]o|503 service|bad gateway|gateway time-?out/i,
       ...(def.sinais || {}),
     };
@@ -281,6 +282,9 @@ class BasePortal {
     for (let i = 0; i < 2; i++) {
       const rapido = await Promise.race([pdf, new Promise((r) => setTimeout(() => r(ESPERA), 4000))]);
       if (rapido !== ESPERA) return Promise.resolve(rapido);
+      // Resultado já na tela (ex.: PCMG mostra "gerado com sucesso" e mantém o formulário com CAPTCHA novo):
+      // NÃO pedir verificação de novo — seguir para baixar o documento.
+      if (await this.temResultado(page)) break;
       if (!(await this.detectarCaptcha(page))) break;
       ctx.verificacaoHumanaFeita = false;
       await this.tratarCaptcha(ctx, page);
@@ -291,12 +295,21 @@ class BasePortal {
     return pdf;
   }
 
+  /** A página já mostra o resultado do pedido? */
+  async temResultado(page) {
+    const t = await this.lerTexto(page);
+    if (this.sinais.sucesso.test(t) || this.sinais.protocolo.test(t) || this.sinais.posterior.test(t) || this.sinais.indisponivel.test(t) || this.sinais.dadosInvalidos.test(t)) return true;
+    const doc = page.locator('iframe[src*=".pdf" i], embed[type="application/pdf"], object[type="application/pdf"], a[href*=".pdf" i], a:text-is("Download"), a:text-is("Baixar")').first();
+    return !!(await doc.count()) && await doc.isVisible().catch(() => false);
+  }
+
   /** Depois do envio: tenta botão de download/impressão, lê sinais da página. */
   async interpretarResultado(ctx, pdfPromise) {
     const page = ctx.page;
     let pdf = await Promise.race([pdfPromise, new Promise((r) => setTimeout(() => r(null), 8000))]);
     if (!pdf) {
-      const baixar = page.getByRole('button', { name: /baixar|download|imprimir|visualizar|gerar pdf|emitir certid/i })
+      const baixar = page.getByRole('link', { name: /^\s*(baixar|download)/i })
+        .or(page.getByRole('button', { name: /baixar|download|imprimir|visualizar|gerar pdf|emitir certid/i }))
         .or(page.getByRole('link', { name: /baixar|download|imprimir|visualizar|pdf/i })).first();
       if (await baixar.count() && await baixar.isVisible().catch(() => false)) {
         const p2 = ctx.capturarPdf(30000); await baixar.click().catch(() => {}); pdf = await p2;
