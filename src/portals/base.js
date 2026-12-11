@@ -196,7 +196,24 @@ class BasePortal {
     return true;
   }
 
-  async lerTexto(page) { return (await page.locator('body').innerText({ timeout: 5000 }).catch(() => '')) || ''; }
+  /** Texto da página INCLUINDO quadros internos (iframes) — portais como a PCMG mostram o resultado num quadro. */
+  async lerTexto(page) {
+    const partes = [];
+    for (const f of page.frames()) {
+      const t = await f.locator('body').innerText({ timeout: 3000 }).catch(() => '');
+      if (t) partes.push(t);
+    }
+    return partes.join('\n');
+  }
+
+  /** Procura um elemento em todos os quadros da página; devolve o primeiro visível. */
+  async acharEmQuadros(page, fabrica) {
+    for (const f of page.frames()) {
+      const l = fabrica(f).first();
+      if (await l.count().catch(() => 0) && await l.isVisible().catch(() => false)) return l;
+    }
+    return null;
+  }
 
   // ------------------------ fluxo padrão ------------------------
   async abrir(ctx) {
@@ -299,8 +316,7 @@ class BasePortal {
   async temResultado(page) {
     const t = await this.lerTexto(page);
     if (this.sinais.sucesso.test(t) || this.sinais.protocolo.test(t) || this.sinais.posterior.test(t) || this.sinais.indisponivel.test(t) || this.sinais.dadosInvalidos.test(t)) return true;
-    const doc = page.locator('iframe[src*=".pdf" i], embed[type="application/pdf"], object[type="application/pdf"], a[href*=".pdf" i], a:text-is("Download"), a:text-is("Baixar")').first();
-    return !!(await doc.count()) && await doc.isVisible().catch(() => false);
+    return !!(await this.acharEmQuadros(page, (f) => f.locator('iframe[src*=".pdf" i], embed[type="application/pdf"], object[type="application/pdf"], a[href*=".pdf" i], a:text-is("Download"), a:text-is("Baixar")')));
   }
 
   /** Depois do envio: tenta botão de download/impressão, lê sinais da página. */
@@ -308,10 +324,10 @@ class BasePortal {
     const page = ctx.page;
     let pdf = await Promise.race([pdfPromise, new Promise((r) => setTimeout(() => r(null), 8000))]);
     if (!pdf) {
-      const baixar = page.getByRole('link', { name: /^\s*(baixar|download)/i })
-        .or(page.getByRole('button', { name: /baixar|download|imprimir|visualizar|gerar pdf|emitir certid/i }))
-        .or(page.getByRole('link', { name: /baixar|download|imprimir|visualizar|pdf/i })).first();
-      if (await baixar.count() && await baixar.isVisible().catch(() => false)) {
+      const baixar = await this.acharEmQuadros(page, (f) => f.getByRole('link', { name: /^\s*(baixar|download)/i })
+        .or(f.getByRole('button', { name: /baixar|download|imprimir|visualizar|gerar pdf|emitir certid/i }))
+        .or(f.getByRole('link', { name: /baixar|download|imprimir|visualizar|pdf/i })));
+      if (baixar) {
         const p2 = ctx.capturarPdf(30000); await baixar.click().catch(() => {}); pdf = await p2;
       } else pdf = await pdfPromise;
     }

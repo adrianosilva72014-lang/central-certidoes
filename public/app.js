@@ -46,9 +46,9 @@ async function iniciar() {
     $('#setup-info').innerHTML = su.chave ? `Seus dados ficam criptografados em <b>${esc(su.dados)}</b>. Faça backup periódico dessa pasta — a chave de segurança está nela (<b>${esc(su.chave.split(/[\\/]/).pop())}</b>).` : 'Seus dados ficam criptografados no servidor.';
     $('#setup').classList.remove('hidden'); return;
   }
-  try { const me = await api('/api/me'); S.usuario = me.usuario; S.perms = me.permissoes; } catch { return mostrarLogin(); }
+  try { const me = await api('/api/me'); S.usuario = me.usuario; S.perms = me.permissoes; S.versao = me.versao; } catch { return mostrarLogin(); }
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
-  $('#me').innerHTML = `<b style="color:#fff">${esc(S.usuario.nome)}</b><br><small>${esc(S.usuario.papel)}</small>`;
+  $('#me').innerHTML = `<b style="color:#fff">${esc(S.usuario.nome)}</b><br><small>${esc(S.usuario.papel)} · versão ${esc(S.versao || '')}</small>`;
   $$('#menu a[data-perm]').forEach((a) => a.classList.toggle('hidden', !pode(a.dataset.perm)));
   if (!pode('intervir')) $('#menu a[data-view=intervencoes]').classList.add('hidden');
   if (!pode('documentos')) $('#menu a[data-view=documentos]').classList.add('hidden');

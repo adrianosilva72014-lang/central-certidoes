@@ -64,7 +64,7 @@ app.post('/api/setup', h((req, res) => {
   const r = auth.login(email, senha, ip(req));
   res.set('Set-Cookie', auth.cookieSessao(r.token, config.sessionHoras * 3600)).json({ usuario: r.usuario });
 }));
-app.get('/api/me', auth.exigir(), (req, res) => res.json({ usuario: req.usuario, permissoes: auth.PERMISSOES[req.usuario.papel] }));
+app.get('/api/me', auth.exigir(), (req, res) => res.json({ usuario: req.usuario, permissoes: auth.PERMISSOES[req.usuario.papel], versao: require('../package.json').version }));
 
 // ---------------- Painel ----------------
 app.get('/api/resumo', auth.exigir('ver'), h((req, res) => {

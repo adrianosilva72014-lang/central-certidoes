@@ -25,7 +25,8 @@ const fake = express();
 fake.use(express.urlencoded({ extended: false }));
 fake.get('/atestado/imc', (q, r) => r.type('image/svg+xml').send('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="50"><text x="20" y="35" font-size="28">X7K9</text></svg>'));
 fake.get('/pcmg/form', (q, r) => r.send(formPcmg('')));
-fake.post('/pcmg/emitir', (q, r) => (q.body.captcha !== 'X7K9' ? r.send(formPcmg('<p>Código incorreto</p>')) : r.send(formPcmg('<table><tr><td>ATESTADO GERADO COM SUCESSO!</td><td><a href="/pcmg/arquivo.pdf">Download</a></td></tr></table>'))));
+fake.post('/pcmg/emitir', (q, r) => (q.body.captcha !== 'X7K9' ? r.send(formPcmg('<p>Código incorreto</p>')) : r.send(formPcmg('<iframe src="/pcmg/resultado" width="800" height="200"></iframe>'))));
+fake.get('/pcmg/resultado', (q, r) => r.send('<table><tr><td>ATESTADO GERADO COM SUCESSO!</td><td><a href="/pcmg/arquivo.pdf">Download</a></td></tr></table>'));
 fake.get('/pcmg/arquivo.pdf', (q, r) => r.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="atestado.pdf"' }).send(gerarPdf(['ATESTADO DE ANTECEDENTES', 'Nome: MARIA TESTE DA SILVA', 'NADA CONSTA', 'Emitido em 07/12/2026'])));
 function formPcmg(extra) { return `<form method="post" action="/pcmg/emitir"><label for="n">Nome completo</label><input id="n" name="nome"><label for="c">CPF</label><input id="c" name="cpf"><img src="/atestado/imc"><input id="sg" name="captcha" placeholder="Digite o Texto apresentado"><button>Obter Atestado</button></form>${extra}`; }
 fake.get('/form/manutencao', (q, r) => r.send('<h1>Sistema em Manutenção</h1><p>Temporariamente indisponível.</p><button>Tentar novamente</button>'));
