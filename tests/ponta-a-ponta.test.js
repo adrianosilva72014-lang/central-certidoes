@@ -35,7 +35,7 @@ fake.get('/form/:modo', (q, r) => {
   const widget = q.params.modo === 'widget';
   const posterior = q.params.modo === 'posterior';
   r.send(`<!doctype html><html lang="pt-BR"><body style="margin:0;font-family:sans-serif">
-  ${widget ? '<div data-sitekey="teste" style="position:fixed;left:10px;top:10px;width:60px;height:60px;background:#ddd" onclick="document.getElementById(\'ok\').value=\'humano\';this.style.background=\'#0a0\'"></div>' : ''}
+  ${widget ? '<div data-sitekey="teste" style="position:fixed;left:10px;top:10px;width:60px;height:60px;background:#ddd" onclick="document.getElementById(\'ok\').value=\'humano\';document.getElementById(\'tok\').value=\'token-de-verificacao-123456789\';this.style.background=\'#0a0\'"><textarea id="tok" name="g-recaptcha-response" style="display:none"></textarea></div>' : ''}
   <form method="post" action="/emitir/${q.params.modo}" style="margin-top:100px">
     <label for="n">Nome completo</label><input id="n" name="nome">
     <label for="c">CPF</label><input id="c" name="cpf">
@@ -161,7 +161,8 @@ test('emissão posterior registra protocolo; presencial vira Indisponível', asy
 test('verificação por clique: operador clica na tela ao vivo e conclui', async () => {
   const iv = await esperar(async () => (await api('/api/intervencoes')).body.find((x) => x.tipo === 'navegador' && x.ao_vivo));
   await api(`/api/intervencoes/${iv.id}/acao`, { method: 'POST', body: { acao: 'clique', x: 40, y: 40 } });
-  await api(`/api/intervencoes/${iv.id}/acao`, { method: 'POST', body: { acao: 'concluir' } });
+  // sem "Concluí": o robô detecta sozinho que a verificação foi resolvida
+  await esperar(async () => !(await api('/api/intervencoes')).body.some((x) => x.id === iv.id), 20000);
   const t = await esperar(async () => (await tarefas(pid)).find((x) => x.portal === 't_widget' && ['positiva', 'emitida', 'erro', 'nova_tentativa'].includes(x.status)));
   assert.strictEqual(t.status, 'positiva', t.erro || t.mensagem);
 });

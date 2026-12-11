@@ -50,7 +50,9 @@ const mostrarErro = (msg) => {
   const log = fs.openSync(logFile, 'a');
   const filho = spawn(process.execPath, [path.join(__dirname, 'server.js')], {
     detached: true, windowsHide: true, stdio: ['ignore', log, log],
-    env: { ...process.env, PORT: String(PORTA), DATA_DIR: path.join(base, 'dados'), CONFIG_FILE: cfg, NODE_ENV: 'production' },
+    // HEADLESS=false: no computador da escola os robôs usam janelas reais do Chrome,
+    // que vêm para a frente quando um portal pede "Não sou um robô".
+    env: { ...process.env, PORT: String(PORTA), DATA_DIR: path.join(base, 'dados'), CONFIG_FILE: cfg, NODE_ENV: 'production', HEADLESS: 'false' },
   });
   let saiu = null;
   filho.on('exit', (c) => { saiu = c; });

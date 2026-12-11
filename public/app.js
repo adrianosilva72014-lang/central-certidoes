@@ -83,6 +83,7 @@ function conectarEventos() {
       toast(`${e.titulo}: ${e.texto}`, 'ok');
       if ('Notification' in window && Notification.permission === 'granted' && document.hidden) new Notification(e.titulo, { body: e.texto });
     }
+    if (e.tipo === 'intervencao' && e.status && POP.atual === e.id) { $('#iv-pop').classList.add('hidden'); $('#iv-pop-corpo').innerHTML = ''; POP.atual = null; if (S.ivTimer) { clearInterval(S.ivTimer); S.ivTimer = null; } if (e.status === 'resolvida') toast('Verificação concluída — robô continuando.', 'ok'); }
     if (e.tipo === 'intervencao') setTimeout(popupIntervencao, 300);
     if (e.tipo === 'intervencao') {
       atualizarBadge();
@@ -326,7 +327,9 @@ function painelIntervencao(i) {
   if (!i.ao_vivo) return cab + `<p class="alerta">A sessão do navegador terminou (tempo esgotado ou reinício). Volte à pessoa e use "Tentar novamente".</p><a class="btn" href="#pessoa/${i.pessoa_id}">Ir para a pessoa</a>`;
   if (i.tipo === 'captcha_imagem' || i.tipo === 'codigo_email') return cab + `${i.tipo === 'captcha_imagem' ? `<img class="captcha-img" id="iv-img" src="/api/intervencoes/${i.id}/tela?c=${Date.now()}" alt="Imagem de verificação">` : '<img class="captcha-img hidden" id="iv-img" alt="">'}
     <form class="linha" id="iv-resp"><input name="texto" placeholder="${i.tipo === 'codigo_email' ? 'Código recebido por e-mail' : 'Digite os caracteres da imagem'}" autocomplete="off" autofocus required><button class="btn primary">Enviar ao portal</button><button type="button" class="btn ghost" id="iv-tela">Ver página inteira</button><button type="button" class="btn danger" id="iv-cancel">Cancelar</button></form>`;
-  return cab + `<div class="tela-wrap"><img id="iv-tela-img" src="/api/intervencoes/${i.id}/tela?c=${Date.now()}" alt="Tela do portal — clique para interagir"></div>
+  return cab + `<div class="alerta info" style="font-size:14px"><b>No computador:</b> a janela do portal já abriu na sua frente. Marque a verificação lá — <b>o robô continua sozinho</b>, não precisa clicar em nada aqui.<div class="linha" style="margin-top:8px"><button class="btn primary" id="iv-janela">🖥 Mostrar a janela do portal</button></div></div>
+    <p class="mut" style="font-size:12px;margin:4px 0">No celular ou se a janela não aparecer: use a tela abaixo (clique na imagem).</p>
+    <div class="tela-wrap"><img id="iv-tela-img" src="/api/intervencoes/${i.id}/tela?c=${Date.now()}" alt="Tela do portal — clique para interagir"></div>
     <div class="linha"><input id="iv-digitar" placeholder="Texto para digitar no campo selecionado"><button class="btn" id="iv-dig">Digitar</button>
     <button class="btn sm" data-tecla="Enter">Enter</button><button class="btn sm" data-tecla="Tab">Tab</button><button class="btn sm" data-tecla="Backspace">⌫</button><button class="btn sm" data-rolar="400">Rolar ↓</button><button class="btn sm" data-rolar="-400">Rolar ↑</button></div>
     <div class="linha"><button class="btn primary" id="iv-ok">✓ Concluí — robô pode continuar</button><button class="btn danger" id="iv-cancel">Cancelar tarefa</button><small class="mut">A tela atualiza sozinha a cada 2 s. Clique na imagem para clicar no portal.</small></div>`;
@@ -339,6 +342,7 @@ function ligarIntervencao(i, aoTerminar) {
   if ($('#iv-tela-img')) S.ivTimer = setInterval(recarregar, 2000);
   const img = $('#iv-tela-img');
   if (img) img.onclick = async (e) => { const r = img.getBoundingClientRect(); const esc2 = img.naturalWidth / r.width; await acao({ acao: 'clique', x: Math.round((e.clientX - r.left) * esc2), y: Math.round((e.clientY - r.top) * esc2) }).catch((er) => toast(er.message, 'erro')); recarregar(); };
+  if ($('#iv-janela')) $('#iv-janela').onclick = async () => { await acao({ acao: 'mostrar_janela' }).then(() => toast('Janela do portal trazida para a frente.', 'ok')).catch((er) => toast(er.message, 'erro')); };
   if ($('#iv-dig')) $('#iv-dig').onclick = async () => { await acao({ acao: 'digitar', texto: $('#iv-digitar').value }); $('#iv-digitar').value = ''; recarregar(); };
   $$('[data-tecla]').forEach((b) => (b.onclick = async () => { await acao({ acao: 'tecla', tecla: b.dataset.tecla }); recarregar(); }));
   $$('[data-rolar]').forEach((b) => (b.onclick = async () => { await acao({ acao: 'rolar', dy: Number(b.dataset.rolar) }); recarregar(); }));

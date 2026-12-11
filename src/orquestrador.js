@@ -342,6 +342,24 @@ async function abrirIntervencao(tarefaId, ctx, opts) {
   setStatus(tarefaId, 'aguardando_intervencao', { mensagem: instrucao });
   emitir('intervencao', { id: ivId, tarefa_id: tarefaId, tipo_intervencao: tipo });
 
+  // Verificação de clique (reCAPTCHA/hCaptcha): traz a janela REAL do portal para a frente.
+  // A pessoa resolve lá mesmo e o robô percebe sozinho quando a verificação foi concluída.
+  let vigia = null;
+  if (tipo === 'navegador') {
+    await page.bringToFront().catch(() => {});
+    vigia = setInterval(async () => {
+      const a = intervencoesAtivas.get(ivId);
+      if (!a) return;
+      for (const f of ctx.page.frames()) {
+        const ok = await f.evaluate(() => {
+          const el = document.querySelector('textarea[name="g-recaptcha-response"], textarea[name="h-captcha-response"], input[name="cf-turnstile-response"]');
+          return !!(el && el.value && el.value.length > 20);
+        }).catch(() => false);
+        if (ok) { fecharIntervencao(ivId, 'resolvida'); a.resolve({ concluido: true, automatico: true }); return; }
+      }
+    }, 1500);
+  }
+
   ativos--; bombear();          // libera a vaga enquanto espera o humano
   try {
     return await new Promise((resolve, reject) => {
@@ -353,6 +371,7 @@ async function abrirIntervencao(tarefaId, ctx, opts) {
       });
     });
   } finally {
+    if (vigia) clearInterval(vigia);
     ativos++;
     const t = repo.tarefa(tarefaId);
     if (t && t.status === 'aguardando_intervencao') setStatus(tarefaId, 'em_processamento', { mensagem: 'Retomando após intervenção' });
@@ -412,6 +431,7 @@ async function agirIntervencao(ivId, acao, usuarioId) {
       await page.keyboard.press(acao.tecla); return { ok: true };
     }
     case 'rolar': await page.mouse.wheel(0, Number(acao.dy) || 300); return { ok: true };
+    case 'mostrar_janela': await page.bringToFront(); return { ok: true };
     case 'resposta':
       fecharIntervencao(ivId, 'resolvida', usuarioId); a.resolve({ texto: String(acao.texto || '').trim() }); return { ok: true };
     case 'concluir':

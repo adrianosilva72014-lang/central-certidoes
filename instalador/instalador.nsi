@@ -18,11 +18,11 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "PortugueseBR"
-VIProductVersion "1.0.9.0"
+VIProductVersion "1.1.0.0"
 VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "ProductName" "Central de Certidões"
 VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "CompanyName" "Ultra Controle Pro"
 VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "FileDescription" "Instalador da Central de Certidões"
-VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "FileVersion" "1.0.9"
+VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "FileVersion" "1.1.0"
 
 Function AbrirAgora
   Exec '"$INSTDIR\node.exe" "$INSTDIR\app\src\desktop.js"'

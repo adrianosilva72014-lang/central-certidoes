@@ -1,6 +1,6 @@
 {
   "name": "central-certidoes",
-  "version": "1.0.9",
+  "version": "1.1.0",
   "description": "Ultra Controle Pro \u2014 Central Inteligente de Certid\u00f5es (Escola Brasil)",
   "main": "src/server.js",
   "scripts": {
